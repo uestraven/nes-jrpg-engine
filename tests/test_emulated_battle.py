@@ -4123,6 +4123,123 @@ class EmulatedCommandVisibility(_Battle):
         self.skipTest("no character carrying magic owned a turn")
 
 
+class EmulatedAbilityRejectionFeedback(_Battle):
+    """F7-UI-001: WHY a command was refused, in words, for every cost kind.
+
+    **ONE STRING SAID `NO TARGET` AND IT WAS SHOWN FOR EVERY REASON EXCEPT
+    THAT ONE.** `cb_reject_msg` has a single caller -- the pre-commit
+    `reject` -- and that label is reached only by a SILENCED caster and an
+    UNAFFORDABLE cost. The genuine no-legal-target case is POST-commit and
+    goes to READY under the ratified no-refund policy, so it never arrives
+    there. A player out of MP was told the opposite of the truth.
+
+    **ALL THREE COST CATEGORIES ARE DRIVEN HERE TOGETHER**, which is what §4
+    asks for: the reason is the ability's own `CK_*`, so MP, HP and limited
+    charges cannot be rediscovered one at a time.
+    """
+
+    #: (cost kind, the authored line, how to exhaust that resource)
+    CASES = (
+        (support.CK_MP, "NOT ENOUGH MP", ("cb_mp_lo", "cb_mp_hi", 0, 0)),
+        (support.CK_HP, "NOT ENOUGH HP", ("cb_hp_lo", "cb_hp_hi", 1, 0)),
+        (support.CK_LIMITED, "NO USES LEFT", ("cb_limit", None, 0, 0)),
+    )
+
+    def find_actor(self, s, kind, limit=8):
+        """-> (position, actor) for an actor carrying a `kind`-cost ability.
+
+        A turn that cannot be used is answered with DEFEND, which is inert
+        for the enemies and still RETIRES -- the 025-C lesson. ITEM cannot
+        answer a turn at all and MAGIC is live, so neither will do.
+        """
+        for _ in range(limit):
+            s.wait_for_a_turn()
+            actor = s.u8("act_actor")
+            if actor == support.CB_EMPTY or actor >= support.PTY_MAX:
+                s.nes.run_frames(8)
+                continue
+            char = s.u8("pty_id", actor)
+            pos = support.submenu_row_matching(
+                char, lambda a, tt: tt["ckind"][a] == kind)
+            if pos is not None:
+                return pos, actor
+            support.battle_move_to_command(s, support.BT_CMD["DEFEND"])
+            s.chord(support.BUTTON_A)
+            s.nes.run_frames(support.BT_ANIM_FRAMES
+                             + support.BT_READ_FRAMES + 8)
+        return None, None
+
+    def test_every_cost_category_says_which_resource_ran_out(self):
+        """DE10 and DE11, from the RENDERED message line."""
+        for kind, want, (lo, hi, vlo, vhi) in self.CASES:
+            with self.subTest(cost_kind=kind):
+                s = support.BattleSession()
+                s.enter_battle()
+                pos, actor = self.find_actor(s, kind)
+                if pos is None:
+                    self.skipTest(
+                        f"no actor owning a turn carried a cost-kind {kind} "
+                        f"ability; the authored content no longer has one")
+                s.nes.cpu_write(s.addr(lo) + actor, vlo)
+                if hi:
+                    s.nes.cpu_write(s.addr(hi) + actor, vhi)
+                support.battle_cast_row(s, pos[1], pos[0])
+                line = ""
+                for _ in range(24):
+                    s.nes.run_frames(1)
+                    line = support.battle_message_line(s) or line
+                    if want in line:
+                        break
+                self.assertIn(
+                    want, line,
+                    f"a cost-kind {kind} refusal rendered {line!r}; the "
+                    f"player is not told which resource ran out")
+
+    def test_a_refusal_consumes_no_turn_no_resource_and_no_rng(self):
+        """DE12, and the navigation half of it.
+
+        A refusal is PRE-COMMIT, so nothing may move: not the turn cursor,
+        not the RNG cursor, not the pool it refused, and no playback may
+        begin. The phase must also stay interactive -- a refusal that left
+        the player in ANIM would be unrecoverable without a cancel.
+        """
+        for kind, want, (lo, hi, vlo, vhi) in self.CASES:
+            with self.subTest(cost_kind=kind):
+                s = support.BattleSession()
+                s.enter_battle()
+                pos, actor = self.find_actor(s, kind)
+                if pos is None:
+                    self.skipTest(f"no cost-kind {kind} ability was owned")
+                s.nes.cpu_write(s.addr(lo) + actor, vlo)
+                if hi:
+                    s.nes.cpu_write(s.addr(hi) + actor, vhi)
+                before = {
+                    "turn": s.u8("cb_turn"),
+                    "rng": s.u8("rng_calls"),
+                    "pool": s.u8(lo, actor),
+                    "round": s.u8("cb_round"),
+                }
+                support.battle_cast_row(s, pos[1], pos[0])
+                s.nes.run_frames(24)
+                self.assertEqual(s.u8("cb_turn"), before["turn"],
+                                 "a refused command consumed a turn")
+                self.assertEqual(s.u8("rng_calls"), before["rng"],
+                                 "a refused command drew combat RNG")
+                self.assertEqual(s.u8(lo, actor), before["pool"],
+                                 "a refused command spent the resource it "
+                                 "could not afford")
+                self.assertEqual(s.u8("cb_round"), before["round"],
+                                 "a refused command advanced the round")
+                self.assertEqual(s.u8("act_stage"), 0,
+                                 "a refused command began action playback")
+                self.assertIn(
+                    s.u8("bt_phase"),
+                    (support.BT_PHASE["MENU"], support.BT_PHASE["SUBMENU"],
+                     support.BT_PHASE["TARGET"]),
+                    f"a refusal left the phase at {s.u8('bt_phase')}, which "
+                    f"the player cannot navigate or cancel out of")
+
+
 class EmulatedBattleOutcomes(_Battle):
     """027-B/D/E: the battle concludes by itself, and says so.
 

@@ -175,14 +175,41 @@ sched_only:
         ; mid-resolution, which is what "after the complete committed action"
         ; requires. It is IDEMPOTENT: `cb_outcome` is never revised, so the
         ; first non-zero value stands however many frames reach this.
+        ; ---- F7-PRES-002 / DE09: PRESENTATION FINISHES FIRST ----
+        ; **VICTORY MAY NOT INTERRUPT A PENDING DAMAGE OR DEATH ANIMATION,
+        ; AND NEITHER MAY THE NEXT COMBATANT.** `act_stage == 0` above says
+        ; no ACTION is in flight; it says nothing about the presentation the
+        ; last action left running, and the terminal evaluation below would
+        ; otherwise announce a victory over a creature still dissolving.
+        ; `anm_kind` is the one latch that covers both: 1 is a damage
+        ; reaction, 2 is a death dissolve, and both clear themselves on a
+        ; bounded countdown -- so this holds for at most 20 or 32 frames and
+        ; cannot deadlock.
+        ;
+        ; It gates the ENEMY turn as well as the terminal evaluation,
+        ; because §2 forbids a subsequent action interrupting an unfinished
+        ; death presentation.
         jsr cb_terminal
         lda cb_turn
         and #CB_STAGE_MASK
         cmp #ST_ACTIVE
         bcc not_active
+        ; **THE HOLD IS ON THE ENEMY TURN ALONE, NOT ON THE DISPATCH.**
+        ; §2 forbids a subsequent action interrupting an unfinished death
+        ; presentation, and this is the one place a new action is published.
+        ; A draft put the test ABOVE the stage dispatch, which also blocked
+        ; `do_init` and `do_select` -- and the round then never started at
+        ; all: measured, `cb_turn` 0x00 with no actor after 240 frames,
+        ; because a latch the scheduler cannot advance was holding the
+        ; scheduler that advances it. Victory is held by `cb_terminal`'s own
+        ; gate instead, which is where both of its callers meet.
+        lda anm_kind
+        bne presenting          ; a reaction or a dissolve owns these frames
         jmp cb_enemy_turn       ; stage 4: a PARTY actor means presentation
                                 ; owns the frame and this returns at once; an
                                 ; ENEMY actor acts here, M2-F.4 024-C1
+presenting:
+        rts
 not_active:
         cmp #ST_INIT
         bne try_roll

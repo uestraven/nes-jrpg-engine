@@ -820,6 +820,9 @@ BT_ADV_HALF = BT_ANIM_FRAMES // 2
 #: `HostBattleTimingMirror` covers all four of the battle's timing constants
 #: rather than the two it could find.
 BT_READ_FRAMES = 48
+#: F7-PRES-002. The enemy death dissolve: four stages of eight frames.
+#: Mirrored from `world.inc` and pinned by `HostBattleTimingMirror`.
+BT_DEATH_FRAMES = 32
 BT_HURT_FRAMES = 20
 #: THE STRUCK ENEMY IS ABSENT WHILE `anm_timer` IS ABOVE THIS -- mirrors
 #: world.inc, and `HostBattleTimingMirror` pins every harness literal to it.

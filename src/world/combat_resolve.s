@@ -40,6 +40,10 @@
         .import cb_entry, complete_turn, schedulable, both_sides_live
         .import participates
         .import bt_form_edef, bt_edef_xp, bt_form_noflee
+        ;: F7-UI-001 reads the ability's own cost kind as the refusal
+        ;: reason. The table is bank 6's, read through window B, which
+        ;: is mapped for the whole battle.
+        .import bt_abil_ckind
         .import bt_msg_victory, bt_msg_defeat
         .import bt_msg_escaped, bt_msg_no_escape
         .import party_put
@@ -319,9 +323,9 @@ k_inert:
         jsr abil_current
         bcc inert
         jsr status_silenced_p
-        bcs refuse
+        bcs refuse_silent
         jsr abil_affordable
-        bcc refuse
+        bcc refuse_cost
         jsr commit
         ldy act_ability
         ldx act_actor
@@ -332,7 +336,17 @@ k_inert:
         lda #ACT_STAGE_ENTRY
         sta act_stage
         rts
-refuse:
+refuse_cost:
+        ; **THE ABILITY'S OWN COST KIND IS THE REASON.** `abil_affordable`
+        ; branches on this very byte to decide the refusal, so reading it
+        ; again here needs no return value, no flag and no new state -- and
+        ; it covers MP, HP and limited charges together, which is what stops
+        ; this defect being rediscovered separately for each of them.
+        ldy act_ability
+        lda bt_abil_ckind, y
+        jmp reject
+refuse_silent:
+        lda #CK_FREE            ; index 0: the caster is silenced
         jmp reject
 inert:
         ; ITEM and FLEE keep their AUTHORIZED demonstration behaviour: a turn
@@ -1742,6 +1756,28 @@ next:   inx
 ; ===========================================================================
         .export cb_terminal
 .proc cb_terminal
+        ; ---- F7-PRES-002 / DE09: PRESENTATION FINISHES FIRST ----
+        ; **THE GATE BELONGS HERE BECAUSE THERE ARE TWO CALLERS.** 027-B put
+        ; the per-frame evaluation in the scheduler's idle arm and `do_retire`
+        ; tail-calls this routine as well, so a gate in the scheduler alone
+        ; left the retirement path open -- measured, VICTORY announced with
+        ; the last creature still reading `~` on the battlefield and
+        ; `anm_kind` 2, which is precisely what §2 forbids. One test, at the
+        ; single point both paths reach.
+        ;
+        ; Nothing is lost by deferring: the scheduler's call is idempotent
+        ; and runs every frame, so the outcome is published on the first
+        ; frame after the presentation ends. Both latches clear on bounded
+        ; countdowns, so this cannot hold for ever.
+        ; **THE GUARD RETURNS THROUGH `done`, NOT THROUGH A LABEL OF ITS
+        ; OWN.** A draft put `waiting: rts` just before `store:` -- and
+        ; `lda #CB_OUT_VICTORY` FELL THROUGH into `store`, so the inserted
+        ; label swallowed every victory: measured, all four enemies blank,
+        ; `anm_kind` 0 and `cb_outcome` still 0 three hundred frames later.
+        ; The `bt_hp_emit` hazard exactly -- a fall-through is a dependency
+        ; on textual adjacency and nothing enforces it.
+        lda anm_kind
+        bne done                ; 1 a damage reaction, 2 a death dissolve
         lda cb_outcome
         bne done                    ; already concluded: never revised
         ldx #0
@@ -1991,9 +2027,24 @@ ok:     rts
 ; and the command may be chosen again.
 ; ---------------------------------------------------------------------------
 .proc cb_reject_msg
+        ; ---- F7-UI-001: THE ONE STRING SAID "NO TARGET" FOR EVERY REASON
+        ; **AND IT WAS SHOWN FOR EVERY REASON EXCEPT THAT ONE.** This producer
+        ; has exactly one caller -- the pre-commit `reject` -- and that label
+        ; is reached only by a SILENCED caster and by an UNAFFORDABLE cost.
+        ; The genuine no-legal-target case is POST-commit and goes to READY by
+        ; the ratified no-refund policy, so it never arrives here at all. A
+        ; player out of MP was therefore told the opposite of the truth, and
+        ; the three cost categories were indistinguishable from each other.
+        ;
+        ; The reason arrives in A and is the ability's own `CK_*` cost kind,
+        ; which the caller already has -- so no new state carries it and the
+        ; three categories cannot be rediscovered one at a time. `CK_FREE` is
+        ; impossible as a COST refusal, so index 0 carries SILENCED.
+        sta cmb_a               ; survives `clear_msg_line`'s wtext scratch
         jsr clear_msg_line
-        lda #<s_notgt
-        ldx #>s_notgt
+        ldy cmb_a
+        lda rj_lo, y
+        ldx rj_hi, y
         jmp put_label
 .endproc
 
@@ -2057,3 +2108,12 @@ s_miss:     .byte "MISS", 0
 s_ko:       .byte "DEFEATED", 0
 s_defend:   .byte "DEFENDING", 0
 s_notgt:    .byte "NO TARGET", 0
+;: F7-UI-001. Indexed by the refused `CK_*`, with 0 carrying SILENCED because
+;: CK_FREE can never be the reason a cost was refused. Sixteen characters is
+;: `WTEXT_MAX`, and the longest of these is thirteen.
+s_silent:   .byte "SILENCED", 0
+s_nomp:     .byte "NOT ENOUGH MP", 0
+s_nohp:     .byte "NOT ENOUGH HP", 0
+s_nouses:   .byte "NO USES LEFT", 0
+rj_lo:      .byte <s_silent, <s_nomp, <s_nohp, <s_nouses
+rj_hi:      .byte >s_silent, >s_nomp, >s_nohp, >s_nouses

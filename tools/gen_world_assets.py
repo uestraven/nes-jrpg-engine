@@ -4749,6 +4749,15 @@ def emit_battle_inc(b: dict) -> str:
         L.append('        .byte "ESCAPED", 0')
         L.append("bt_msg_no_escape:")
         L.append('        .byte "CANNOT ESCAPE", 0')
+        # ---- F7-PRES-002: the dissolve's row order ----------------------
+        # **INTERLEAVED, NOT SEQUENTIAL.** The stage selects rows by their
+        # residue mod 4, and taking the residues in this order breaks a
+        # creature up from alternating bands instead of wiping it from one
+        # edge. Four bytes, and it is data rather than code because the
+        # runtime indexes it with the stage it has already computed.
+        L.append(".global bt_death_perm")
+        L.append("bt_death_perm:")
+        L.append("        .byte 0, 2, 1, 3")
         L.append(".global bt_abil_cost, bt_charge_digits")
         L.append("bt_abil_cost:")
         for a in abil:

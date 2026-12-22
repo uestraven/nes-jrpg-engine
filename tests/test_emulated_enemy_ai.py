@@ -1006,14 +1006,24 @@ class EmulatedEnemyArtwork(_Enemy):
                 # sequence.
                 slot = support.CB_ENEMY_BASE + i
                 if not self.s.u8("cb_flags", slot) & support.CB_F_ALIVE:
+                    # **027-R2 INVERTS THIS AGAIN, AND THE EXECUTIVE'S REPORT
+                    # IS WHY.** 027-C required a casualty's removal to be
+                    # permanent and this window to END blank -- which is what
+                    # made a lethal hit skip the damage reaction entirely.
+                    # The reaction is now the SAME for lethal and nonlethal,
+                    # so inside THIS window a casualty must blank and come
+                    # back exactly as a survivor does; the dissolve that
+                    # takes it away for good happens after the window closes
+                    # and `EmulatedEnemyRemovalSequence` owns that claim.
                     self.assertIn(
                         "B", seq,
                         f"enemy {i} was defeated and its artwork was never "
                         f"blanked: states {seq}")
                     self.assertEqual(
-                        seq[-1], "B",
-                        f"enemy {i} was DEFEATED and came back: states {seq}; "
-                        f"027-C requires the removal be permanent")
+                        seq[-1], "C",
+                        f"enemy {i} was defeated and did not come back from "
+                        f"its damage reaction: states {seq}; DE03 requires "
+                        f"a lethal hit produce the normal reaction")
                     continue
                 self.assertIn(
                     "B", seq,
@@ -1361,9 +1371,17 @@ class EmulatedEnemyRemovalSequence(EmulatedEnemyArtwork):
     """
 
     def record(self, frames):
-        """-> a list of (phase, anm_kind, anm_timer, states, line) per frame."""
+        """-> a list of (phase, anm_kind, anm_timer, states, line) per frame.
+
+        **THE LOG STOPS WHEN THE SCENE DOES.** Past `BT_PHASE_EXIT` the
+        nametable is exploration's, so every cell classifies as `?` -- and
+        the victory oracle read that as a creature in an unexpected state
+        rather than as a battle that was over.
+        """
         out = []
         for _ in range(frames):
+            if self.s.u8("bt_phase") == support.BT_PHASE["EXIT"]:
+                break
             self.s.nes.run_frames(1)
             out.append((self.s.u8("bt_phase"),
                         self.s.u8("anm_kind"),
@@ -1387,8 +1405,14 @@ class EmulatedEnemyRemovalSequence(EmulatedEnemyArtwork):
             if not any(before):
                 break
             self.press_party_turn()
+            # **THE WINDOW MUST OUTLAST THE DISSOLVE.** 027-R2 puts a
+            # 32-frame death animation AFTER the reaction, so a window that
+            # ended at the reading hold stopped while the creature was back
+            # on screen mid-restore -- reported as `'C' != 'B'`, which reads
+            # as a casualty that never left.
             log = self.record(support.BT_ANIM_FRAMES
-                              + support.BT_READ_FRAMES + 40)
+                              + support.BT_READ_FRAMES
+                              + support.BT_DEATH_FRAMES + 56)
             after = [self.s.u8("cb_flags", support.CB_ENEMY_BASE + i)
                      & support.CB_F_ALIVE for i in range(self.enemies)]
             killed = [i for i in range(self.enemies)
@@ -1448,6 +1472,41 @@ class EmulatedEnemyRemovalSequence(EmulatedEnemyArtwork):
                 + 256 * self.s.u8("cb_mp_hi", actor))
         return have >= tabs["camt"][aid]
 
+    def phases(self, log, i):
+        """-> the enemy's state sequence with repeats collapsed."""
+        out = []
+        for r in log:
+            if not out or out[-1] != r[3][i]:
+                out.append(r[3][i])
+        return out
+
+    def assert_death_sequence(self, log, i):
+        """027-R2 section 2, as one claim: the binding order for a casualty.
+
+        **THE REACTION AND THE REMOVAL ARE SEPARATE EVENTS NOW.** 027-R1 made
+        the reaction's blank the removal, so a lethal hit produced no flinch
+        at all -- the Executive saw "attack, then it is gone". The binding
+        order is composited through playback, the NORMAL damage reaction
+        (blank and RESTORE, exactly what a survivor gets), then a progressive
+        dissolve, then permanent absence.
+        """
+        seq = self.phases(log, i)
+        self.assertIn("B", seq, f"enemy {i} never blanked at all: {seq}")
+        first = seq.index("B")
+        self.assertIn(
+            "C", seq[first:],
+            f"enemy {i} blanked and never came back: {seq}. A lethal hit "
+            f"must produce the damage reaction a nonlethal one does, which "
+            f"means the creature RETURNS before it dies")
+        self.assertEqual(
+            seq[-1], "B",
+            f"enemy {i} is still on screen at the end of the window: {seq}")
+        self.assertIn(
+            "~", seq,
+            f"enemy {i} went from present to absent with no partially "
+            f"dissolved frame: {seq}. Instant disappearance is the one "
+            f"technique the delegation rejects")
+
     def test_a_lethally_struck_enemy_is_visible_for_the_whole_animation(self):
         """DP01 and DP02: the animation completes, THEN the creature goes.
 
@@ -1500,13 +1559,11 @@ class EmulatedEnemyRemovalSequence(EmulatedEnemyArtwork):
         """
         victim, log = self.kill_one()
         self.assertIsNotNone(victim, "no party attack ever killed an enemy")
-        gone = [i for i, r in enumerate(log) if r[3][victim] == "B"]
-        self.assertTrue(gone, "the casualty's artwork never left")
-        for i in range(gone[0], len(log)):
-            self.assertEqual(
-                log[i][3][victim], "B",
-                f"enemy {victim} came back on frame {i} after being removed "
-                f"on frame {gone[0]}")
+        # **"ONCE BLANKED, NEVER BACK" EXPIRED WITH 027-R2**, and the
+        # Executive's report is why: that premise is what made a lethal hit
+        # skip the damage reaction every surviving creature gets. The
+        # casualty now blanks for the reaction, RETURNS, and then dissolves.
+        self.assert_death_sequence(log, victim)
         live = [i for i in range(self.enemies)
                 if i != victim
                 and self.s.u8("cb_flags", support.CB_ENEMY_BASE + i)
@@ -1557,7 +1614,8 @@ class EmulatedEnemyRemovalSequence(EmulatedEnemyArtwork):
                       & support.CB_F_ALIVE for i in range(self.enemies)]
             support.battle_cast_row(self.s, pos[1], pos[0])
             log = self.record(support.BT_ANIM_FRAMES
-                              + support.BT_READ_FRAMES + 40)
+                              + support.BT_READ_FRAMES
+                              + support.BT_DEATH_FRAMES + 56)
             after = [self.s.u8("cb_flags", support.CB_ENEMY_BASE + i)
                      & support.CB_F_ALIVE for i in range(self.enemies)]
             killed = [i for i in range(self.enemies)
@@ -1594,9 +1652,9 @@ class EmulatedEnemyRemovalSequence(EmulatedEnemyArtwork):
                 gone[0], anim[-1],
                 f"casualty {k} left on frame {gone[0]}, before playback "
                 f"ended on frame {anim[-1]}")
-            for i in range(gone[0], len(log)):
-                self.assertEqual(log[i][3][k], "B",
-                                 f"casualty {k} came back on frame {i}")
+            # DE07 with DE03 and DE04: each casualty of a GROUP attack takes
+            # the same reaction-then-dissolve path a single victim does.
+            self.assert_death_sequence(log, k)
         # Every survivor is blanked for the feedback and COMES BACK.
         # **A SURVIVOR IS NOT REQUIRED TO BLANK, AND ASSERTING THAT FAILED A
         # CORRECT BUILD.** A draft required every struck survivor to show an
@@ -1658,9 +1716,7 @@ class EmulatedEnemyRemovalSequence(EmulatedEnemyArtwork):
             shown[0], gone[0],
             f"VICTORY appeared on frame {shown[0]} and the last creature was "
             f"still on screen until frame {gone[0]}")
-        for i in range(gone[0], len(log)):
-            self.assertEqual(log[i][3][victim], "B",
-                             f"the last creature came back on frame {i}")
+        self.assert_death_sequence(log, victim)
 
 
 class EmulatedEnemyArtworkWarden(EmulatedEnemyArtwork):

@@ -105,6 +105,14 @@ BT_ENEMY_HOLD       = $FE
 ;: reaction is ONE long absence of 12 of the 20 hurt frames followed by 8
 ;: frames back in place.
 BT_HURT_HIDE        = 8
+;: F7-PRES-002. THE DEATH DISSOLVE'S DURATION, AND 32 RATHER THAN A ROUND 24
+;: BECAUSE THE STAGE IS A SHIFT. Four stages of eight frames, so the stage is
+;: `(BT_DEATH_FRAMES - anm_timer) >> 3` with no division; the delegation asks
+;: for approximately 20-30 frames and 32 is the nearest figure that keeps the
+;: arithmetic to three shifts. It is a multiple of 8 BY CONTRACT -- the stage
+;: derivation and the stage-boundary test in `death:` both assume it -- and
+;: `HostEnemyDeathAnimation` asserts that rather than leaving it to a reader.
+BT_DEATH_FRAMES     = 32
 ;: THE ACTING ENEMY PULSES ON BIT 2 OF `bt_timer` -- four frames absent, four
 ;: present -- and only while the countdown is in its upper half, so an attack
 ;: is THREE short pulses in the approach (timer 47-44, 39-36, 31-28) and a
@@ -562,6 +570,37 @@ scan:   cpx anm_eleft
 scanned:
         stx cnt1                    ; the run length, 1..enemy width
 
+        ; ---- F7-PRES-002: THE DISSOLVE SELECTS ROWS, AND THE RUN
+        ; COALESCER IS WHY. A per-CELL dissolve would break the run
+        ; machinery this painter is built on -- a run is a horizontal span
+        ; of one row and becomes ONE queued command, which is what keeps a
+        ; COLOSSUS affordable at all. Selecting whole rows costs one
+        ; compare, leaves the coalescer untouched, and generalises to any
+        ; creature height, so this is a reusable mechanism rather than a
+        ; Thorn-Hare-shaped one.
+        ;
+        ; The rows are taken in the INTERLEAVED order `bt_death_perm` gives
+        ; -- 0, 2, 1, 3 by residue mod 4 -- so a creature breaks up from
+        ; alternating bands rather than being wiped from one edge. Each
+        ; stage paints its own quarter and nothing restores it, so the
+        ; blanked rows accumulate.
+        lda anm_kind
+        cmp #2
+        bne paint_run
+        lda #BT_DEATH_FRAMES
+        sec
+        sbc anm_timer
+        lsr a
+        lsr a
+        lsr a                       ; -> the stage, 0..3
+        tay                         ; the stage indexes the order
+        lda tmp7                    ; this run's row
+        and #3
+        cmp bt_death_perm, y
+        beq paint_run
+        jmp advance                 ; a row this stage does not take
+paint_run:
+
         ; ---- row * 32 + col, which is BOTH the VRAM offset and the index
         ; into `bt_env_tiles_<env>`, so it is computed once ----
         jsr bt_cell_offset
@@ -610,6 +649,7 @@ queue:
         bcs refused
 
         ; ---- advance past the cells just painted ----
+advance:
         lda cnt1
         asl a
         clc
@@ -774,6 +814,45 @@ next:   inx
         sta tmp3                    ; D, the defeated set
         and q_which
         sta tmp4                    ; permanence: a casualty already removed
+        ; ---- F7-PRES-002: A CASUALTY TAKES THE NORMAL REACTION FIRST ----
+        ; **THE REMOVAL AND THE DAMAGE REACTION WERE ONE EVENT AND THE
+        ; EXECUTIVE SAW THE CONSEQUENCE**: a lethally struck creature blanked
+        ; for the reaction and never came back, so what played was "attack,
+        ; then it is gone" with no flinch -- the same feedback every surviving
+        ; creature gets was missing precisely when it mattered most.
+        ;
+        ; So permanence is SUSPENDED while a reaction is running. During the
+        ; hide window the casualty is in `bt_ehit` like any other victim and
+        ; blanks with them; in the visible tail nothing wants it, so it is
+        ; RESTORED exactly as a survivor is. Only once the reaction has
+        ; expired does the death phase take it away for good.
+        ;
+        ; And while the DEATH phase runs, the dying set is wanted outright:
+        ; `death:` clears its `q_which` bits at every stage boundary so the
+        ; painter is asked again for the next quarter of the rows, which is
+        ; what makes the dissolve progressive rather than one blank.
+        lda anm_kind
+        cmp #1
+        beq reacting                ; the casualty reacts like a survivor
+        cmp #2
+        bne keep                    ; neither: permanence stands
+        lda tmp3                    ; dying: the whole casualty is wanted
+        sta tmp4
+        bne keep                    ; always: a death phase has a casualty
+reacting:
+        ; **ONLY THE STRUCK CASUALTY IS SUSPENDED, NOT EVERY CASUALTY.** A
+        ; first draft cleared permanence outright for the duration of any
+        ; reaction, which RESTORED a creature that had already finished
+        ; dissolving the moment the next attack armed one -- measured, the
+        ; battlefield went `BCCC` back to `CCCC` at the enemy's counter.
+        ; A creature already taken away cannot be struck again, so removing
+        ; the struck set is exactly the right narrowing: `bt_ehit` names the
+        ; victims of THIS action and nothing else.
+        lda bt_ehit
+        eor #$FF
+        and tmp4
+        sta tmp4
+keep:
         lda bt_ehit
         bne no_catch                ; a reaction is pending or running
         lda anm_kind
@@ -3571,6 +3650,43 @@ weak:
 ;
 ; Clobbers A, X and Y.
 ; -----------------------------------------------------------------------------
+; ---------------------------------------------------------------------------
+; bt_death_tick -- F7-PRES-002. The enemy death dissolve's countdown.
+;
+; Four stages of eight frames. At each boundary the casualties' `q_which`
+; bits are CLEARED so `bt_enemy_want` asks for them again and the painter
+; takes the next quarter of their rows; the rows it has already taken stay
+; blank, because nothing restores an enemy the want still asks for.
+;
+; **THE PHASE CLEARS ITSELF AT ZERO AND PERMANENCE TAKES OVER** -- `anm_kind`
+; back to 0 makes the want's `D & q_which` term hold the now fully-blank
+; casualty for the rest of the battle, which is the same byte 027-R1's
+; correction reads.
+;
+; Clobbers A and the scratch `bt_enemy_dead` uses.
+; ---------------------------------------------------------------------------
+.proc bt_death_tick
+        lda anm_kind
+        cmp #2
+        beq tick
+        rts
+tick:   lda anm_timer
+        beq over
+        dec anm_timer
+        beq over
+        lda anm_timer
+        and #7
+        bne hold                    ; mid-stage: let the pass finish
+        jsr bt_enemy_dead
+        eor #$FF
+        and q_which
+        sta q_which                 ; ask again for the next stage's rows
+hold:   rts
+over:   lda #0
+        sta anm_kind
+        rts
+.endproc
+
 .proc bt_hurt_tick
         ; ---- expire first, so a reaction lasts its full span ----
         ; **THE LATCH IS THE SIGNAL, NOT THE TIMER, AND THE OVERLAY PROBE
@@ -3588,8 +3704,9 @@ weak:
         ; of range; what could happen is a reaction nobody asked for.
         lda anm_kind
         cmp #1
-        bne arm
-        lda anm_timer
+        beq reaction
+        jmp arm
+reaction:        lda anm_timer
         beq arm
         dec anm_timer
         bne arm
@@ -3616,8 +3733,36 @@ weak:
         lda #0                      ; F5-PRES-001: the whole struck SET
         sta bt_ehit
         jsr bt_enemy_dead
+        sta tmp3                    ; D, kept for the hand-over below
         and q_which
         sta q_which
+        ; ---- F7-PRES-002: THE REACTION HANDS OVER TO THE DEATH PHASE ----
+        ; **THIS IS THE BOUNDARY §2 MAKES BINDING.** The reaction has just
+        ; finished and every casualty is back on screen beside the survivors,
+        ; because permanence is suspended for its duration -- so the normal
+        ; damage feedback has played for a lethal hit exactly as it does for
+        ; a nonlethal one. Only now does the creature begin to go.
+        ;
+        ; The dying set is DERIVED: a defeated enemy whose artwork is still on
+        ; screen is `D & ~q_which`, and `q_which` was narrowed to the
+        ; casualties two instructions ago -- so a non-zero result means at
+        ; least one casualty is visible and needs taking away. No byte names
+        ; the set, so a stale one is unrepresentable and a revival simply
+        ; leaves it.
+        ; D is already in `tmp3` from the narrowing above -- the second
+        ; `bt_enemy_dead` call this used to make was five bytes for an
+        ; answer two instructions old.
+        lda q_which
+        eor #$FF
+        and tmp3
+        beq no_death                ; nothing defeated is still on screen
+        lda #2
+        sta anm_kind
+        lda #BT_DEATH_FRAMES
+        sta anm_timer
+        rts                         ; the pose restore belongs to a PARTY
+                                    ; reaction; an enemy death has none
+no_death:
         ldx anm_stage
         cpx #PTY_MAX
         bcs arm                     ; an enemy reacted: no party pose to
@@ -3760,6 +3905,19 @@ anim_refuse:
 ; in it.
 ; -----------------------------------------------------------------------------
 .proc bt_anim_tick
+        ; ---- F7-PRES-002: THE DISSOLVE TICKS IN EVERY PHASE ----
+        ; **IT CANNOT LIVE ON THE NON-ANIM ARM AND THE SCHEDULER STALL PROVED
+        ; IT.** `bt_hurt_tick` runs from the non-ANIM arm alone, which is
+        ; right for a damage reaction -- that one belongs to the reading hold
+        ; -- and fatal for a death dissolve: the enemy turn is held while
+        ; `anm_kind` is non-zero, the player can still act, a player action
+        ; puts the phase into ANIM, the countdown stops advancing and nothing
+        ; ever clears the latch. Measured: `cb_turn` 0x00 with no actor after
+        ; 240 frames, a round that never resumed.
+        ;
+        ; The dissolve is PRESENTATION and runs on its own clock, so it ticks
+        ; here, before the phase is consulted at all.
+        jsr bt_death_tick
         lda bt_phase
         cmp #BT_PHASE_ANIM
         beq running
