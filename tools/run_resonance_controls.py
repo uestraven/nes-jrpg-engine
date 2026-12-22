@@ -265,6 +265,20 @@ CONTROLS = {
 #: the defect reachable the control starts discriminating. The host tests named
 #: beside each are what fail if that day comes silently.
 UNREACHABLE = {
+    "outcomeperentry": (
+        "the shipped drive is SINGLE-TARGET, and for a single-target kill the "
+        "entry's completion and the action's completion coincide -- there is "
+        "no later entry to cut short, so neither a value nor the announcement "
+        "ORDER changes. Measured twice: against the reward oracle (every "
+        "figure correct) and against the victory oracle's message SEQUENCE "
+        "(VICTORY still last). The defect needs a GROUP ability that defeats "
+        "the last two enemies in one action, and `validate_abilities` refuses "
+        "a group-target ability in a behaviour list while the party's drive "
+        "here is ATTACK -- so nothing reaches it. The placement is instead "
+        "asserted at the SOURCE by `HostBattleOutcomes."
+        "test_the_terminal_evaluation_has_exactly_one_reachable_hook`, which "
+        "is the sentry: the day a group kill becomes drivable, this control "
+        "starts discriminating."),
     "markonnegated": (
         "no authored path sets AF_NEGATED. Its ONE producer is `do_entry`'s "
         "post-commit re-validation, which fires when a committed target is no "
