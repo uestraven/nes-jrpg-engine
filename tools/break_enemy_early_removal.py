@@ -32,22 +32,20 @@ DEFAULT = "src/world/battle.s"
 #: records: the three bytes the latch gate needed were recovered by making the
 #: catch-up STORE rather than accumulate, and this anchor still carried the
 #: `ora tmp4`. The gate's own host anchor check caught it in a second.
+#: **REPOINTED BY 027-R2**, which inserted the reaction-suspension three-way
+#: between the permanence term and the catch-up. The anchor is narrowed to the
+#: three instructions that ESTABLISH permanence, and the defect is unchanged:
+#: `tmp4` becomes the whole defeated set unconditionally, so a creature is
+#: blanked from the frame its HP reached zero -- during PLAYBACK, where
+#: `anm_kind` is 0 and the suspension below does not fire, so the premature
+#: removal reproduces exactly as it did before.
 ANCHOR = """        jsr bt_enemy_dead
         sta tmp3                    ; D, the defeated set
         and q_which
-        sta tmp4                    ; permanence: a casualty already removed
-        lda bt_ehit
-        bne no_catch                ; a reaction is pending or running
-        lda anm_kind
-        bne no_catch                ; a reaction is running
-        lda bt_phase
-        cmp #BT_PHASE_ANIM
-        beq no_catch                ; an action is being played back"""
+        sta tmp4                    ; permanence: a casualty already removed"""
 BROKEN = """        jsr bt_enemy_dead
         sta tmp3                    ; NC: wanted from the frame HP reached 0
-        sta tmp4
-        lda #0
-        beq no_catch                ; always"""
+        sta tmp4"""
 
 
 def main(argv):

@@ -7209,6 +7209,12 @@ class HostBattleOutcomes(unittest.TestCase):
         src = (REPO / "src" / "world" / "combat_resolve.s").read_text()
         term = src[src.index(".proc cb_terminal"):]
         term = term[:term.index(".endproc")]
+        # **COMMENTS STRIPPED, BECAUSE A COMMENT NAMING A CONSTANT IS NOT AN
+        # EVALUATION OF IT.** 027-R2's presentation guard explains itself by
+        # quoting `lda #CB_OUT_VICTORY`, and this test then reported the
+        # precedence as reversed on a routine whose instruction order had not
+        # changed at all. Its sibling below already strips them.
+        term = "\n".join(l.split(";")[0] for l in term.splitlines())
         self.assertLess(
             term.index("CB_OUT_DEFEAT"), term.index("CB_OUT_VICTORY"),
             "victory is evaluated before defeat, so a mutual exhaustion would "
@@ -10320,7 +10326,12 @@ class HostM2f1ResourceMetadata(unittest.TestCase):
     #: 027-A's measured consolidated request. The FLEE request publication,
     #: the defeated-enemy removal with `bt_enemy_dead`, and the
     #: outcome-driven exit.
-    BANK04_CEILING = 4200
+    #: **4,323, RAISED BY HEADQUARTERS ON THE MEASURED 027-R2 FIGURE.** The
+    #: dedicated enemy death animation was submitted as one consolidated
+    #: request with the implementation measured rather than estimated --
+    #: +123 over the 4,200 the 027-B disposition states, of which 3 came from
+    #: the headroom and 5 were recovered by dropping a duplicate derivation.
+    BANK04_CEILING = 4323
 
     #: **THE RATIFIED BANK 5 AND BANK 6 CEILINGS, ASSERTED FOR THE FIRST TIME
     #: HERE.** Bank 5 had only a figure in the record -- which is how it came to

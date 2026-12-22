@@ -20,7 +20,11 @@ import pathlib
 import sys
 
 TARGET = pathlib.Path("src") / "world" / "combat_resolve.s"
-ANCHOR = '        jsr abil_affordable\n        bcc refuse\n        jsr commit'
+#: **REPOINTED BY F7-UI-001.** The refusal arms are named now -- the
+#: cost refusal has to pass its reason to `cb_reject_msg` -- so the
+#: branch target moved from `refuse` to `refuse_cost`. The DEFECT is
+#: unchanged: affordability is not re-validated at commitment.
+ANCHOR = '        jsr abil_affordable\n        bcc refuse_cost\n        jsr commit'
 REPLACE = '        ; CONTROL: affordability is not revalidated at commitment.\n        jsr commit'
 
 
