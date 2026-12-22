@@ -257,6 +257,24 @@ next:
         ; R08: it consumes the mark. R09: and therefore no replacement mark may
         ; be applied to this target by this action, which is exactly why the
         ; pending bit is NOT raised on this path.
+        ;
+        ; ---- VP14: THE CONSUMED MARK'S ELEMENT IS KEPT FOR THE RENDERER ----
+        ; **THE MARK MUST STAY ON SCREEN UNTIL THE CONSUMING ATTACK REACHES
+        ; ITS OUTCOME, AND BY THEN `cb_mark` HAS BEEN ZERO FOR FIFTY FRAMES.**
+        ; The resolver runs ahead of the presentation, so clearing the mark
+        ; here -- which is correct, and must stay here, because R09 depends on
+        ; it -- removes the sigil before the animation that consumes it has
+        ; even begun. The element is therefore recorded first, and the
+        ; renderer draws it for the struck target until the presentation ends.
+        ;
+        ; **`act_mark_roll` IS THE BYTE, AND IT IS A REUSE RATHER THAN AN
+        ; ALLOCATION.** 026-H withdrew it: one writer, zero readers, because
+        ; the shipped `reso_mark` consumes its draw immediately -- so it is
+        ; already inside the ratified 248 and the 248/40 ledger does not move.
+        ; It is action-scoped, which is exactly this record's lifetime, and
+        ; `commit` clears it so no action can inherit the previous one's.
+        lda cb_mark, x
+        sta act_mark_roll
         jsr reso_clear_mark
         lda act_flags
         ora #AF_REACTION

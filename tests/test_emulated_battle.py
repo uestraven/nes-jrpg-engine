@@ -4719,6 +4719,104 @@ class EmulatedBattleLifecycle(_Battle):
             f"still at {before}")
 
 
+class EmulatedResonancePresentationOrder(EmulatedResonanceRules):
+    """F7-PRES-005 / VP13-VP16: WHEN a mark becomes visible, not whether.
+
+    **THE RESOLVER RUNS AHEAD OF THE PRESENTATION**, so a mark written by
+    `reso_mark` during `do_apply` was on screen before the attack that caused
+    it had played -- the cause-and-effect inversion the supplement describes.
+    Nothing about the mechanic moves: the application, its probability, the
+    RNG draw, the creator and the duration are where they were, and
+    `EmulatedResonanceRules` above owns those claims. This class owns the
+    ORDER, read from `mark_draw`, which is the set of sigils the renderer
+    actually drew.
+    """
+
+    def drawn(self):
+        return self.s.u8("mark_draw")
+
+    def test_a_new_mark_waits_for_the_attack_and_the_reaction(self):
+        """VP13. The sigil may not appear until both have finished.
+
+        The mark is placed at the moment the runtime places one -- the frame
+        `bt_ehit` names the victim, which is `do_apply` -- so this is the real
+        timing with the real producer's position, and INSTRUMENTED only in
+        who writes the byte.
+        """
+        s = self.s
+        s.wait_for_a_turn()
+        support.battle_move_to_command(s, support.BT_CMD["ATTACK"])
+        s.chord(support.BUTTON_A)
+        s.chord(support.BUTTON_A)
+        placed, seen = False, []
+        for _ in range(support.BT_ANIM_FRAMES + support.BT_READ_FRAMES + 40):
+            s.nes.run_frames(1)
+            if not placed and s.u8("bt_ehit"):
+                s.nes.cpu_write(s.addr("cb_mark") + support.CB_ENEMY_BASE, 1)
+                placed = True
+            if placed:
+                seen.append((s.u8("bt_phase"), s.u8("anm_kind"), self.drawn()))
+                # **THE WINDOW IS THIS ACTION'S, AND A WIDER ONE IS WRONG.**
+                # A draft ran 136 frames and caught the NEXT actor's playback,
+                # during which the by-then-established mark draws exactly as
+                # it should -- reported as a sigil shown during an attack
+                # animation. The same "first contiguous run" error the
+                # removal oracle made. Stop once the damage reaction this
+                # action produced has ended.
+                if any(k == 1 for _, k, _ in seen) and s.u8("anm_kind") != 1:
+                    break
+        self.assertTrue(placed, "no attack ever struck, so nothing was marked")
+        during = [d for ph, k, d in seen
+                  if ph == support.BT_PHASE["ANIM"] or k == 1]
+        self.assertTrue(during, "the window covered neither playback nor the "
+                                "damage reaction")
+        self.assertEqual(
+            set(during), {0},
+            "a mark applied by the resolver was drawn during the attack "
+            "animation or its damage reaction, so the sigil previews the "
+            "outcome instead of following it")
+        # **AND IT MUST THEN APPEAR**, or this is a suppression rather than a
+        # reordering. The window above deliberately ends with the reaction,
+        # so the frames that show the mark are after it.
+        after = False
+        for _ in range(40):
+            s.nes.run_frames(1)
+            if self.drawn():
+                after = True
+                break
+        self.assertTrue(
+            after,
+            "the mark never became visible once the attack and the damage "
+            "reaction were over, which is a suppression rather than a "
+            "reordering")
+
+    def test_an_untouched_combatants_mark_is_drawn_throughout(self):
+        """The complement, and the reason this is not a blanket suppression.
+
+        A test that only watched the struck combatant would pass on a build
+        that hid every mark for the whole action.
+        """
+        s = self.s
+        s.wait_for_a_turn()
+        # Two marks: the one the attack will strike, and a bystander's.
+        for off in (0, 1):
+            s.nes.cpu_write(s.addr("cb_mark") + support.CB_ENEMY_BASE + off, 1)
+        s.nes.run_frames(4)
+        before = self.drawn()
+        self.assertTrue(before & 0b00100000,
+                        "the bystander's mark was not drawn even before the "
+                        "action, so this test asserts nothing")
+        support.battle_move_to_command(s, support.BT_CMD["ATTACK"])
+        s.chord(support.BUTTON_A)
+        s.chord(support.BUTTON_A)
+        for _ in range(support.BT_ANIM_FRAMES):
+            s.nes.run_frames(1)
+            self.assertTrue(
+                self.drawn() & 0b00100000,
+                "an untouched combatant's standing mark vanished during "
+                "another target's attack")
+
+
 class EmulatedResonanceOccupancy(_Battle):
     """026-E: the RUNTIME per-scanline sprite qualification.
 

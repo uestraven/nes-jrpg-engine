@@ -4621,13 +4621,17 @@ presenting:
         asl a
         asl a
         sta tmp4
-        ; **AND THE PARTY SIDE NEEDS ITS OWN STRUCK SLOT**, because an enemy
-        ; can apply a mark too and VP16 asks both sides to behave the same.
-        ; There is no party equivalent of `bt_ehit` -- the party's reaction is
-        ; carried by poses -- so the action's own target serves, which is
-        ; exact for the single-target case an enemy's marking ability is.
+        ; **AND THE ACTION'S TARGET IS ADDED ON BOTH SIDES, BECAUSE
+        ; `bt_ehit` IS RELEASED AT RETIREMENT AND THE REACTION OUTLASTS IT.**
+        ; Measured on a formation whose creature survives: the struck set
+        ; cleared while `anm_kind` was still 1, the suppression lifted, and
+        ; the sigil appeared during the tail of the very reaction it was
+        ; supposed to follow. `act_target` is a combatant SLOT, so one indexed
+        ; read covers the party and enemy sides alike -- which is also what
+        ; VP16 asks for, and it is cheaper than the party-only test it
+        ; replaces.
         ldx act_target
-        cpx #PTY_MAX
+        cpx #CB_MAX
         bcs have_mask
         lda bt_bit, x
         ora tmp4
@@ -4637,10 +4641,23 @@ slot:
         ldx cnt0
         lda bt_bit, x
         and tmp4
-        bne next                ; struck by the action now being presented
+        beq own_mark            ; untouched: its own standing mark
+        ; ---- VP14: A CONSUMED MARK STAYS UNTIL THE OUTCOME ----
+        ; A struck combatant shows no CURRENT mark while the action plays --
+        ; that is VP13 -- but if this action CONSUMED one, the sigil must
+        ; remain until the attack reaches its outcome. `reso_claim` recorded
+        ; the element before clearing it, and `act_target` is the combatant it
+        ; was taken from, so the pair identifies it with no search.
+        cpx act_target
+        bne next
+        lda act_mark_roll
+        bne have_element        ; non-zero: keep the consumed sigil up
+        beq next                ; always: nothing was consumed
+own_mark:
         lda cb_mark, x
         cmp #CB_NO_MARK
         beq next
+have_element:
         tay
         lda bt_mark_tile, y
         beq next

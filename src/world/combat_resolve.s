@@ -436,6 +436,10 @@ already:
         lda #0
         sta bt_ehit
         sta q_which
+        ; VP14: and the mark this action will consume, if any. Clearing it
+        ; HERE is what stops one action inheriting the previous action's
+        ; sigil -- the same reason `bt_ehit` is cleared on this line.
+        sta act_mark_roll
         lda #1
         sta act_committed
         lda act_flags
