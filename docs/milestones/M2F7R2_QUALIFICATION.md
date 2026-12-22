@@ -153,4 +153,39 @@ instructions old.
 
 ## 7. Results
 
-*Filled in as each tier completes.*
+| Run | Result |
+|---|---|
+| Engine gate, complete inventory | **1,664 of 1,664, zero skips, inventory reconciled, artifacts unchanged** |
+| Engine host tier | **787 of 787** |
+| Engine Mesen | **54 items, 3,669 checks, 0 failed** |
+| Game regression | **91 of 91** |
+| Game Mesen | **25 items, 2,489 checks, 0 failed** |
+| Engine determinism | **IDENTICAL** on a complete second build |
+| Game determinism | **IDENTICAL** on a complete second build |
+| Water vblank margin | **109**, 1,308 rendering-enabled writes, **0 outside vblank** |
+
+| Artifact | |
+|---|---|
+| **Celestina game ROM** | `1eba67a94b9a1a622756693b547f287ccf10efd5c246ce80ff1e58244148c8c1` |
+| Engine demonstration ROM | `40f8d272fc1912fbbbb2b5b7589426eb5ec173fde89026b789115786302f1101` |
+| Playtest package | `release-celestina-027r2/` — 41 files, all verifying |
+| Preserved | the 027 and 027-R1 candidates and their packages, untouched |
+
+**Nothing is integrated, tagged or published**, per §8.
+
+## 8. One harness premise expired with the dissolve
+
+`battle_drive_to_victory`'s inner loop broke on "the action is over" — which
+027-R2 makes true **32 frames before the creature has finished going**,
+because the dissolve runs with `act_stage` 0 and the reading hold expired. The
+helper then asked for another turn, the scheduler was holding the enemy turn
+for the dissolve, the battle concluded underneath it, and `wait_for_a_turn`
+raised with `bt_phase` 0 — **which reads as a scheduler stall**. It settles on
+the presentation too now, and checks the outcome *before* waiting rather than
+after it.
+
+Three stale checks were repointed rather than relaxed: two control anchors
+against the restructured want and the renamed refusal arm, and
+`test_defeat_is_tested_before_victory`, which read raw text and was tripped by
+a comment that quotes `lda #CB_OUT_VICTORY` — the instruction order had not
+changed at all.
