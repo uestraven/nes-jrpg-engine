@@ -7748,6 +7748,36 @@ class HostResonanceControlReachability(unittest.TestCase):
                              f"{name!r} is both unreachable and retired")
 
 
+    def test_the_terminal_evaluation_is_still_per_action(self):
+        """The sentry for 027-F's `outcomeperentry`, which does not fire.
+
+        It is unreachable because the shipped drive is SINGLE-TARGET: for a
+        single-target kill the entry's completion and the action's completion
+        coincide, so neither a value nor the announcement order changes.
+        Measured twice -- against the reward oracle and against the victory
+        oracle's message sequence.
+
+        What keeps that true is the placement: the evaluation hangs off
+        RETIREMENT, after `act_sec_done` clears. If a future change moves it
+        into the entry walk, this fails and the control starts discriminating
+        -- which is the signal the reachability note must be revised rather
+        than left to go stale.
+        """
+        src = (REPO / "src" / "world" / "combat_resolve.s").read_text()
+        code = "\n".join(l.split(";")[0] for l in src.splitlines())
+        ret = code[code.index(".proc do_retire"):]
+        ret = ret[:ret.index(".endproc")]
+        self.assertIn(
+            "jmp cb_terminal", ret,
+            "the terminal evaluation has left `do_retire`, so it is no "
+            "longer once per complete committed action")
+        apply_arm = code[code.index("secondary:"):]
+        apply_arm = apply_arm[:apply_arm.index("finish:")]
+        self.assertNotIn(
+            "cb_terminal", apply_arm,
+            "the evaluation has moved into the ENTRY walk, which concludes a "
+            "group kill before its later entries land")
+
 class HostResonanceMarkPlacement(unittest.TestCase):
     """026-E: the sigil placement proof, and that it can refuse.
 

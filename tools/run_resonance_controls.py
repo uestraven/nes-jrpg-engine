@@ -275,10 +275,10 @@ UNREACHABLE = {
         "the last two enemies in one action, and `validate_abilities` refuses "
         "a group-target ability in a behaviour list while the party's drive "
         "here is ATTACK -- so nothing reaches it. The placement is instead "
-        "asserted at the SOURCE by `HostBattleOutcomes."
-        "test_the_terminal_evaluation_has_exactly_one_reachable_hook`, which "
-        "is the sentry: the day a group kill becomes drivable, this control "
-        "starts discriminating."),
+        "asserted at the SOURCE by `HostResonanceControlReachability."
+        "test_the_terminal_evaluation_is_still_per_action`, which is the "
+        "sentry: the day the evaluation moves into the entry walk, or a group "
+        "kill becomes drivable, this control starts discriminating."),
     "markonnegated": (
         "no authored path sets AF_NEGATED. Its ONE producer is `do_entry`'s "
         "post-commit re-validation, which fires when a committed target is no "
