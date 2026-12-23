@@ -190,6 +190,27 @@ sched_only:
         ; because §2 forbids a subsequent action interrupting an unfinished
         ; death presentation.
         jsr cb_terminal
+        ; ---- BPI-002 work package E: A CONCLUDED BATTLE SCHEDULES NOTHING
+        ; **THE SCENE IS OPEN FOR AS LONG AS THE PLAYER LEAVES IT OPEN NOW,
+        ; AND THE SCHEDULER WENT ON TURNING ROUNDS THROUGHOUT.** Measured at
+        ; M2-F.7 closure and carried forward: 238 RNG draws across 240 held
+        ; frames with nothing acting, because `do_roll` draws initiative at
+        ; every round boundary and the round boundary kept arriving. Harmless
+        ; in itself -- no combatant can act, the outcome is never revised and
+        ; the reward is published once -- but it is motion with no purpose
+        ; and it burns the RNG cursor a future save format may want to carry.
+        ;
+        ; The test is AFTER `cb_terminal`, which is what keeps the evaluation
+        ; reachable: the publication is the thing that makes this true, so
+        ; gating it on itself would stop the battle ever concluding. Below the
+        ; test nothing runs -- no stage dispatch, so no `do_init`, `do_roll`,
+        ; `do_sort`, `do_select` and no `cb_enemy_turn`.
+        ;
+        ; Presentation and input are untouched: both are bank 4's, reached
+        ; through `battle_frame` on the same tick, so the results stay drawn
+        ; and `cb_diag_request` still sees the A edge that releases the scene.
+        lda cb_outcome
+        bne presenting
         lda cb_turn
         and #CB_STAGE_MASK
         cmp #ST_ACTIVE

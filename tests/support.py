@@ -827,6 +827,10 @@ BT_DEATH_FRAMES = 32
 #: resolved by the time it is reached, which is what makes it the
 #: right moment to read an accumulated per-entry set like `bt_ehit`.
 ACT_STAGE_PLAY = 7
+#: 027-R3.1's reading interval between the damage reaction and the
+#: dissolve. A PROVISIONAL presentation parameter; mirrored from
+#: `world.inc` and pinned by `HostBattleTimingMirror`.
+BT_DEATH_HOLD = 24
 BT_HURT_FRAMES = 20
 #: THE STRUCK ENEMY IS ABSENT WHILE `anm_timer` IS ABOVE THIS -- mirrors
 #: world.inc, and `HostBattleTimingMirror` pins every harness literal to it.
@@ -1354,13 +1358,24 @@ def battle_drive_to_victory(s, limit=24):
                 s.nes.cpu_write(s.addr("cb_hp_lo") + i, 1)
                 s.nes.cpu_write(s.addr("cb_hp_hi") + i, 0)
         battle_answer_with_attack(s)
-        for _ in range(260):
+        # **"SETTLED" MUST MEAN "AFTER AN ACTION", NOT "BEFORE ONE".** The
+        # answer's own presses consume frames, so the state can already be
+        # idle on the first sample -- measured, alternate iterations exiting
+        # at +0 having driven nothing, which burnt half the loop's budget and
+        # left the battle unfinished. The window waits for the action to
+        # START before it will accept that the action has finished.
+        started = False
+        for _ in range(360):
             s.nes.run_frames(1)
             m = battle_message_line(s)
             if m and (not seen or seen[-1] != m):
                 seen.append(m)
             if s.u8("cb_outcome"):
                 break
+            if s.u8("act_stage") != 0 or s.u8("bt_phase") == BT_PHASE["ANIM"]:
+                started = True
+            if not started:
+                continue
             # **"THE ACTION IS OVER" NOW INCLUDES ITS PRESENTATION.**
             # 027-R2's death dissolve runs with `act_stage` 0 and the reading
             # hold expired, so this test became true 32 frames before the
@@ -1371,8 +1386,16 @@ def battle_drive_to_victory(s, limit=24):
             # scheduler stall and is a harness premise that expired.
             if (s.u8("act_stage") == 0 and s.u8("bt_timer") == 0
                     and s.u8("anm_kind") == 0):
-                # Give the held evaluation the frames it needs to publish.
-                for _ in range(6):
+                # **SIX FRAMES WAS NOT ENOUGH ONCE THE EVALUATION WAS
+                # HELD.** The terminal evaluation runs at `act_stage == 0`
+                # and 027-R3 holds it behind the reading interval and the
+                # dissolve, so the publication can land after this window --
+                # and the drive then asked for another turn, whose A press
+                # was consumed as the ACKNOWLEDGEMENT. Measured: the scene at
+                # phase 0 with `cb_outcome` reading 0 from reclaimed
+                # exploration memory, which looks like a battle that never
+                # concluded. The window now covers the whole presentation.
+                for _ in range(BT_DEATH_HOLD + BT_DEATH_FRAMES + 40):
                     s.nes.run_frames(1)
                     m = battle_message_line(s)
                     if m and (not seen or seen[-1] != m):

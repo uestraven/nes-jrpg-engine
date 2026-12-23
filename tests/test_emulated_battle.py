@@ -4240,6 +4240,50 @@ class EmulatedAbilityRejectionFeedback(_Battle):
                     f"the player cannot navigate or cancel out of")
 
 
+class EmulatedVictoryWaitIsIdle(_Battle):
+    """BPI-002 work package E / BPI13: a concluded battle schedules nothing.
+
+    **CARRIED FORWARD FROM M2-F.7's CLOSURE, WHERE IT WAS MEASURED AND
+    REPORTED RATHER THAN SMOOTHED.** F7-PRES-004 made the scene stay open for
+    as long as the player leaves it open, and the scheduler went on turning
+    rounds throughout: 238 RNG draws across 240 held frames with nothing
+    acting, because `do_roll` draws initiative at every round boundary and
+    the boundary kept arriving.
+
+    Harmless in itself -- no combatant can act, the outcome is never revised
+    and the reward is published once -- but it is motion with no purpose, and
+    §7 of the delegation asks for each half of the stillness explicitly.
+    """
+
+    def test_nothing_advances_while_the_results_wait(self):
+        s = self.s
+        s.enter_battle()
+        support.battle_drive_to_victory(s)
+        self.assertEqual(s.u8("cb_outcome"), support.CB_OUT["VICTORY"])
+        line = support.battle_message_line(s)
+        before = {n: s.u8(n) for n in
+                  ("rng_calls", "cb_round", "cb_turn", "act_actor",
+                   "cb_reward_lo", "cb_reward_hi", "act_stage")}
+        s.nes.run_frames(400)
+        after = {n: s.u8(n) for n in before}
+        for name in before:
+            self.assertEqual(
+                after[name], before[name],
+                f"{name} moved from {before[name]} to {after[name]} across "
+                f"400 frames of a concluded battle waiting to be "
+                f"acknowledged")
+        # **AND THE PRESENTATION MUST STILL BE ALIVE**, or this would pass on
+        # a build that had stopped drawing the results it is waiting on.
+        self.assertEqual(
+            support.battle_message_line(s), line,
+            "the victory results stopped being drawn while the scene waited")
+        # **AND THE A PRESS MUST STILL REACH IT.** Controller polling runs in
+        # the NMI and `cb_diag_request` is bank 4's, so neither is affected by
+        # the scheduler standing still -- which is the half of §7 that a
+        # stillness test could otherwise break.
+        support.acknowledge_victory(s)
+
+
 class EmulatedBattleOutcomes(_Battle):
     """027-B/D/E: the battle concludes by itself, and says so.
 
