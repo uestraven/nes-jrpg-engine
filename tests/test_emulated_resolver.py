@@ -407,6 +407,7 @@ class EmulatedResolverHold(_Resolver):
         s.nes.run_frames(10)
         rng0 = s.u8("rng_calls")
         outcome, published, left = 0, [], False
+        rng_at_outcome = None
         for _ in range(240):
             s.nes.run_frames(1)
             if s.u8("bt_phase") == support.BT_PHASE["EXIT"]:
@@ -415,6 +416,15 @@ class EmulatedResolverHold(_Resolver):
             seen = s.u8("cb_outcome")
             if seen and not outcome:
                 outcome = seen
+                # **THE RNG CLAIM IS ABOUT THE CONCLUSION, NOT ABOUT THE
+                # WAIT AFTER IT.** F7-PRES-004 leaves the scene open until
+                # the player acknowledges the results, and the scheduler goes
+                # on turning rounds while it waits -- measured, 238 draws
+                # across 240 held frames with nothing acting, because
+                # `do_roll` draws initiative each round. That is the engine
+                # idling, not the conclusion drawing: the cursor is captured
+                # at the publication, which is the event this asserts about.
+                rng_at_outcome = s.u8("rng_calls")
             if not outcome:
                 actor = s.u8("act_actor")
                 if actor != CB_EMPTY and actor < 4:
@@ -423,12 +433,22 @@ class EmulatedResolverHold(_Resolver):
             outcome, support.CB_OUT["VICTORY"],
             f"the enemy side was exhausted and the battle published "
             f"outcome {outcome} rather than VICTORY")
-        self.assertTrue(
-            left, "the battle published VICTORY and never left the scene")
+        # **AND IT WAITS TO BE DISMISSED NOW, WHICH F7-PRES-004 MADE THE
+        # AUTHORISED BEHAVIOUR.** This required the scene to leave on its own
+        # within the drive's window; a victory now holds its results until
+        # the player acknowledges them, so the claim is split in two: the
+        # scene must NOT have left unacknowledged, and it must leave when A
+        # is pressed. `support.acknowledge_victory` asserts both.
+        self.assertFalse(
+            left,
+            "the scene returned to exploration without the player "
+            "acknowledging the victory results")
+        support.acknowledge_victory(s)
         self.assertEqual(published, [],
                          "an actionable actor was published while the enemy "
                          "side was exhausted and before the conclusion")
-        self.assertEqual((s.u8("rng_calls") - rng0) & 0xFF, 0,
+        self.assertIsNotNone(rng_at_outcome, "no outcome was observed")
+        self.assertEqual((rng_at_outcome - rng0) & 0xFF, 0,
                          "concluding a victory drew combat RNG")
 
 

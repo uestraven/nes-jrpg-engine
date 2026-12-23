@@ -1290,6 +1290,36 @@ def formation_noflee(gen=None):
     return _gen_bytes(_gen_file(gen), "bt_form_noflee")
 
 
+def acknowledge_victory(s, limit=600):
+    """Press A on a published victory and wait for the scene to release.
+
+    **A VICTORY NO LONGER RETURNS BY ITSELF, AND THAT IS F7-PRES-004.** The
+    results stay up until the player acknowledges them, so every oracle that
+    used to wait for an automatic release needs this one press -- and there is
+    exactly ONE definition of it, because four copies of "press A and wait" is
+    how a gesture comes to be spelled four different ways.
+
+    It asserts BOTH halves: the scene must still be open when called -- a
+    victory that left on its own would make the press meaningless -- and it
+    must release once acknowledged.
+
+    -> the number of frames the release took.
+    """
+    assert s.u8("cb_outcome"), (
+        "acknowledge_victory was called with no outcome published")
+    assert s.u8("bt_phase") != BT_PHASE["OFF"], (
+        "the scene had already returned to exploration without the player "
+        "acknowledging the results, which F7-PRES-004 forbids")
+    s.chord(BUTTON_A)
+    for i in range(limit):
+        s.nes.run_frames(1)
+        if s.u8("bt_phase") == BT_PHASE["OFF"]:
+            return i
+    raise AssertionError(
+        f"the scene did not return to exploration within {limit} frames of "
+        f"the victory being acknowledged (phase {s.u8('bt_phase')})")
+
+
 def battle_drive_to_victory(s, limit=24):
     """Drive the battle to a natural victory, authentically answering turns.
 

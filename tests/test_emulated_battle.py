@@ -4263,7 +4263,7 @@ class EmulatedBattleOutcomes(_Battle):
         self.xp = support.enemy_experience()
 
     # ------------------------------------------------------------- victory
-    def test_a_battle_won_concludes_announces_and_leaves_by_itself(self):
+    def test_a_battle_won_concludes_announces_and_waits_to_be_dismissed(self):
         """027-B victory, 027-E's announcement and the exploration return, in
         the one place they can only be observed together."""
         s = self.s
@@ -4293,11 +4293,13 @@ class EmulatedBattleOutcomes(_Battle):
         self.assertRegex(
             victory[0], r"^VICTORY\s+\d+$",
             "the victory line carries no experience figure")
-        # the scene leaves without a gesture
-        for _ in range(600):
-            s.nes.run_frames(1)
-            if s.u8("bt_phase") in (0, support.BT_PHASE["EXIT"]):
-                break
+        # **THE SCENE NO LONGER LEAVES WITHOUT A GESTURE, AND THE TEST'S OWN
+        # NAME SAID IT DID.** F7-PRES-004 makes the results persist until the
+        # player acknowledges them; this waited 600 frames and reported that
+        # the scene never released, which was true and is now the authorised
+        # behaviour. `support.acknowledge_victory` asserts both halves -- the
+        # scene must still be open, and must release once A is pressed.
+        support.acknowledge_victory(s)
         self.assertIn(
             s.u8("bt_phase"), (0, support.BT_PHASE["EXIT"]),
             "the concluded battle never left the scene")
@@ -4308,6 +4310,11 @@ class EmulatedBattleOutcomes(_Battle):
         s = self.s
         support.battle_drive_to_victory(s)
         self.assertEqual(s.u8("cb_outcome"), support.CB_OUT["VICTORY"])
+        # **NO ACKNOWLEDGEMENT HERE, AND A DRAFT PUT ONE IN.** Pressing A
+        # releases the scene and `load_scene` RECLAIMS the overlay, so the
+        # reward read back as 0 against the authored 16 -- which is the very
+        # hazard the comment at the end of this test describes. The figure is
+        # read INSIDE the reading hold; the release is another test's claim.
         got = s.u8("cb_reward_lo") + 256 * s.u8("cb_reward_hi")
         # derive the expectation from the authored tables
         form = s.u8("bt_sel") >> 4
@@ -4668,14 +4675,11 @@ class EmulatedBattleLifecycle(_Battle):
                 f"battle {round_no} did not conclude: {seen}")
             rewards.append(s.u8("cb_reward_lo")
                            + 256 * s.u8("cb_reward_hi"))
-            # exploration must actually resume
-            for _ in range(600):
-                s.nes.run_frames(1)
-                if s.u8("bt_phase") == 0:
-                    break
-            self.assertEqual(
-                s.u8("bt_phase"), 0,
-                f"battle {round_no} never released the scene")
+            # exploration must actually resume -- once the player has
+            # acknowledged the results, which F7-PRES-004 now requires. The
+            # helper asserts the scene was still open beforehand, so a
+            # regression to automatic return fails here rather than passing.
+            support.acknowledge_victory(s)
             self.assertEqual(
                 s.u8("demo_map"), s.u8("demo_map"),
                 "the map identity is unreadable after the return")
@@ -4696,11 +4700,8 @@ class EmulatedBattleLifecycle(_Battle):
         s = self.s
         support.battle_drive_to_victory(s)
         self.assertEqual(s.u8("cb_outcome"), support.CB_OUT["VICTORY"])
-        for _ in range(600):
-            s.nes.run_frames(1)
-            if s.u8("bt_phase") == 0:
-                break
-        self.assertEqual(s.u8("bt_phase"), 0, "the scene never released")
+        # F7-PRES-004: the results are acknowledged, then exploration resumes.
+        support.acknowledge_victory(s)
         # the player responds to input again
         before = (s.u8("player_mt_x"), s.u8("player_mt_y"))
         moved = False
@@ -5128,10 +5129,22 @@ class EmulatedBattleVramBudget(_Battle):
         # definition this comment gives, so the window waits for it too --
         # which is an extension of the condition, not a relaxation of the
         # assertion: the quiescent peak is still required to be exactly 0.
-        for _ in range(240):
+        # **AND A FIFTH CONDITION SINCE 027-R3: NO PRESENTATION IN FLIGHT.**
+        # A death presentation is now 24 frames of reading interval plus a
+        # 32-frame dissolve, and the outcome publication that RAISES the MP
+        # countdown happens at the end of it -- so the settle below could see
+        # `q_pending` at 0 before the request existed, and the 8-byte field
+        # then landed inside the measurement window. Measured: a quiescent
+        # peak of 8 on a build that queues nothing on a genuinely idle frame.
+        # `anm_kind` covers the reaction, the interval and the dissolve alike,
+        # and this is an extension of the condition rather than a relaxation
+        # of the assertion -- the quiescent peak is still required to be
+        # exactly 0.
+        for _ in range(360):
             if not (s.u8("bt_flags") & (support.BT_F_MSG | support.BT_F_NAMES
                                         | support.BT_F_CURSOR)) \
-                    and s.u8("q_pending") == 0:
+                    and s.u8("q_pending") == 0 \
+                    and s.u8("anm_kind") == 0:
                 break
             s.nes.run_frames(1)
         else:

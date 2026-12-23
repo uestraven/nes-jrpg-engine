@@ -178,7 +178,7 @@ CONTROLS = {
         # published: inside `do_apply`, so VICTORY is rendered before the
         # damage line that caused it. The victory oracle records the message
         # SEQUENCE for exactly this.
-        [battle("test_a_battle_won_concludes_announces_and_leaves_by_itself")],
+        [battle("test_a_battle_won_concludes_announces_and_waits_to_be_dismissed")],
         # Single-target victory still works completely, which is what makes
         # this a control about the PLACEMENT rather than about the mechanism.
         [host("HostBattleOutcomes"),
