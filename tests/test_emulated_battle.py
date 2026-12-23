@@ -4730,6 +4730,21 @@ class EmulatedResonancePresentationOrder(EmulatedResonanceRules):
     `EmulatedResonanceRules` above owns those claims. This class owns the
     ORDER, read from `mark_draw`, which is the set of sigils the renderer
     actually drew.
+
+    **VP15 -- THE MULTI-TARGET CASE -- IS DELIBERATELY NOT HERE, AND THAT IS
+    A REACHABILITY RESULT RATHER THAN AN OMISSION.** This class inherits a
+    SINGLE-ENEMY formation, because that is the only place a mark can stick:
+    an 18-HP creature dies to the spell that marks it. An oracle written here
+    could not commit a group attack at all -- measured across three
+    corrections, it kept reporting `act_flags` 0x90 with AF_ALL_TARGET
+    absent, which taught that **a derived `(category, row)` reaching the menu
+    is not proof the menu committed it**. Rather than leave a test that
+    skips, the claim is asserted in
+    `EmulatedEnemyRemovalSequence.test_a_group_attack_distinguishes_
+    casualties_from_survivors`, which already drives a genuine group attack
+    with a mixed outcome and therefore reads the mark claim off the same
+    frames that prove the animation. A skipping test in the gate is
+    indistinguishable from one nobody noticed was stale.
     """
 
     def drawn(self):
@@ -4790,110 +4805,6 @@ class EmulatedResonancePresentationOrder(EmulatedResonanceRules):
             "reaction were over, which is a suppression rather than a "
             "reordering")
 
-    def test_a_group_attacks_marks_all_wait_together(self):
-        """VP15. Several struck targets, one sequence.
-
-        **THE MASK IS A SET, WHICH IS WHY THIS NEEDS NO PER-TARGET STATE.**
-        `bt_ehit` names every enemy a group action struck, so suppressing
-        "the combatants this action is acting on" covers two or four exactly
-        as it covers one. A test that drove only a single target would pass
-        on a build that handled the group case by accident.
-        """
-        s = self.s
-        # **THIS CLASS RUNS ON A SINGLE-ENEMY FORMATION, BECAUSE THAT IS
-        # WHERE A MARK CAN STICK** -- an 18-HP creature dies to the spell
-        # that marks it, which is a content finding CLAUDE.md records. One
-        # enemy cannot demonstrate a multi-target sequence, so this test
-        # walks to MIXED with the real B-held-plus-SELECT gesture first.
-        for _ in range(6):
-            if (s.u8("bt_sel") >> 4) == 1:
-                break
-            s.chord(support.BUTTON_B | support.BUTTON_SELECT)
-            s.nes.run_frames(40)
-        if (s.u8("bt_sel") >> 4) != 1:
-            self.skipTest("the formation gesture never reached a "
-                          "multi-enemy formation")
-        tabs = support.ability_tables()
-        pos = None
-        for _ in range(10):
-            s.wait_for_a_turn(limit=400)
-            actor = s.u8("act_actor")
-            if actor == support.CB_EMPTY or actor >= support.PTY_MAX:
-                s.nes.run_frames(8)
-                continue
-            char = s.u8("pty_id", actor)
-            pos = support.submenu_row_matching(
-                char, lambda a, tt: tt["tmode"][a] == support.TM_ALL_FOES)
-            if pos is not None:
-                aid = support.ability_at_menu_position(char, pos)
-                if tabs["ckind"][aid] != support.CK_MP or (
-                        s.u8("cb_mp_lo", actor)
-                        + 256 * s.u8("cb_mp_hi", actor)) >= tabs["camt"][aid]:
-                    break
-                pos = None
-            support.battle_move_to_command(s, support.BT_CMD["DEFEND"])
-            s.chord(support.BUTTON_A)
-            s.nes.run_frames(support.BT_ANIM_FRAMES
-                             + support.BT_READ_FRAMES + 8)
-        if pos is None:
-            self.skipTest("no actor owned a turn with an affordable "
-                          "all-target ability")
-        self.cast(pos)
-        # **THE ACTION MUST ACTUALLY BE ALL-TARGET, AND ASSUMING IT WAS COST
-        # AN HOUR.** A derived `(category, row)` that reaches the menu is not
-        # proof the menu committed it: measured, a cast that looked right
-        # resolved with `act_flags` 0x90 -- APPLIED and MSG_PENDING, with
-        # AF_ALL_TARGET (0x20) absent -- and the struck set was `0b1`, which
-        # reads as a group attack that hit one creature. The flag is the
-        # engine's own record of what it committed, so it is what gets tested.
-        for _ in range(12):
-            s.nes.run_frames(1)
-            if s.u8("act_stage") == support.ACT_STAGE_PLAY:
-                break
-        if not (s.u8("act_flags") & 0x20):
-            self.skipTest(
-                f"the committed action was not all-target (act_flags "
-                f"{s.u8('act_flags'):#04x}); the menu did not reach the "
-                f"group ability this test derived")
-        placed, during = None, []
-        for _ in range(support.BT_ANIM_FRAMES + support.BT_READ_FRAMES + 40):
-            s.nes.run_frames(1)
-            # **A GROUP ACTION WALKS ONE ENTRY PER FRAME, SO THE FIRST
-            # NON-ZERO STRUCK SET NAMES ONE VICTIM.** A draft placed its
-            # marks there and reported `0b1` -- one target, which cannot
-            # demonstrate the multi-target case at all. By ACT_STAGE_PLAY
-            # every entry has resolved, which is also where `reso_mark` has
-            # finished for all of them.
-            struck = s.u8("bt_ehit")
-            if (placed is None and struck
-                    and s.u8("act_stage") == support.ACT_STAGE_PLAY):
-                # Mark every enemy this action struck, at the frame the
-                # runtime would: `do_apply` is where `reso_mark` writes.
-                placed = struck
-                for i in range(support.CB_ENEMY_MAX):
-                    if struck & (1 << i):
-                        s.nes.cpu_write(
-                            s.addr("cb_mark") + support.CB_ENEMY_BASE + i, 1)
-            if placed is not None:
-                during.append((s.u8("bt_phase"), s.u8("anm_kind"),
-                               s.u8("mark_draw")))
-                if (any(k == 1 for _, k, _ in during)
-                        and s.u8("anm_kind") != 1):
-                    break
-        self.assertIsNotNone(placed, "the group attack struck nothing")
-        self.assertGreater(
-            bin(placed).count("1"), 1,
-            f"the group attack struck {bin(placed)}; one target cannot "
-            f"demonstrate the multi-target case")
-        shown = [d for ph, k, d in during
-                 if ph == support.BT_PHASE["ANIM"] or k == 1]
-        self.assertTrue(shown, "the window covered neither playback nor the "
-                               "damage reaction")
-        self.assertEqual(
-            set(shown), {0},
-            f"a group attack struck {bin(placed)} and a mark was drawn "
-            f"during its animation or damage reaction")
-
     def test_a_defeated_enemy_shows_no_mark_while_it_dissolves(self):
         """§2 of the supplement: not during the death animation either.
 
@@ -4902,6 +4813,21 @@ class EmulatedResonancePresentationOrder(EmulatedResonanceRules):
         asserts the consequence rather than a second mechanism.
         """
         s = self.s
+        # **THIS CLASS RUNS WHERE A MARK CAN STICK, WHICH IS WHERE NOTHING
+        # DIES TO ONE HIT.** The inherited formation's creature has 120 HP,
+        # so a single ATTACK never produced a death animation and this
+        # skipped -- and a skipping test in the gate says nothing. The
+        # gesture walks to the formation whose creatures an ATTACK does
+        # kill, which is the one this claim needs.
+        for _ in range(6):
+            if (s.u8("bt_sel") >> 4) == 0:
+                break
+            s.chord(support.BUTTON_B | support.BUTTON_SELECT)
+            s.nes.run_frames(40)
+        self.assertEqual(
+            s.u8("bt_sel") >> 4, 0,
+            "the formation gesture never reached a formation whose "
+            "creatures a single attack defeats")
         s.wait_for_a_turn()
         s.nes.cpu_write(s.addr("cb_mark") + support.CB_ENEMY_BASE, 1)
         support.battle_move_to_command(s, support.BT_CMD["ATTACK"])
@@ -4915,8 +4841,10 @@ class EmulatedResonancePresentationOrder(EmulatedResonanceRules):
                 dissolving += 1
                 if s.u8("mark_draw") & 0b00010000:
                     drawn += 1
-        if not dissolving:
-            self.skipTest("the attack did not kill, so no death animation ran")
+        self.assertTrue(
+            dissolving,
+            "no death presentation ran, so this asserted nothing: the "
+            "attack did not defeat the marked creature")
         self.assertEqual(
             drawn, 0,
             f"a defeated enemy displayed a mark on {drawn} of {dissolving} "
