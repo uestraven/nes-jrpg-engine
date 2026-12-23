@@ -134,3 +134,8 @@ emulator actually rendered** while the automated presentation check was
 passing, on the ROM whose hash is in `SHA256SUMS.txt` — not mock-ups. Each is
 one step of an ordinary attack's slash; `fx-attack-absent.png` is the same
 region with the effect gone, which is the comparison the check makes.
+
+**Two items' captures are deliberately absent.** `world-party` and `world-text`
+run on their own isolated FIXTURE ROMs rather than on the game, so their frames
+belong to a different artifact and the packager excludes them by the ROM hash
+each run recorded — it reports the number excluded rather than hiding it.

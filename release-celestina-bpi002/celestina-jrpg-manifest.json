@@ -1,10 +1,10 @@
 {
   "schema": 1,
-  "build_id": "7646D2E6",
+  "build_id": "BCB897E8",
   "git": {
-    "commit": "7646d2e68de8906dece3e1190e56d9556d885e5b",
-    "short": "7646D2E6",
-    "working_tree_dirty": true
+    "commit": "bcb897e892a75197f291d49bd018da576074797d",
+    "short": "BCB897E8",
+    "working_tree_dirty": false
   },
   "toolchain": {
     "pinned": {
@@ -67,7 +67,7 @@
       "kind": "nes",
       "path": "build/celestina-jrpg.nes",
       "bytes": 786448,
-      "sha256": "5c39b9a863efdf3bd1c421acc021402a452c34f3b4e825aa0c2f2aa4dac65f08"
+      "sha256": "070b2434fa0a6920278195003bb8455fc043b0e00b4b6658c71fba2be356ae54"
     },
     {
       "kind": "prg",
@@ -79,7 +79,7 @@
       "kind": "chr",
       "path": "build/celestina-jrpg.chr",
       "bytes": 262144,
-      "sha256": "51807f90e2e0bf81950a040f45d6aca89591c5fc1dcdbe91e8782ca5539fba4e"
+      "sha256": "bf3a7fc9c2db8784e5c8af013b2259f20d51db43b9b1d8caf27c386bb21273e9"
     },
     {
       "kind": "map",
@@ -91,7 +91,7 @@
       "kind": "dbg",
       "path": "build/celestina-jrpg.dbg",
       "bytes": 3121766,
-      "sha256": "2c9781bff7a660551ffd2c47aed0f6f774d9ff80e792ec2fb6478606b43c6e8a"
+      "sha256": "a0548082ef0b563d99e37775613a41590c59893208a81bfcd9b9f55a850eed29"
     }
   ],
   "prg_banks": [

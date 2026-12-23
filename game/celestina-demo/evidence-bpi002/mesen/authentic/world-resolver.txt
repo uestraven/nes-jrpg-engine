@@ -9,7 +9,7 @@ PASS resolver-magnitude-nonzero
 PASS resolver-outcome-line-published-after-the-animation
 PASS resolver-message-is-an-outcome-label  got tiles 168,169,180,128,128,128,128,128
 PASS resolver-message-pixels-reach-the-screen  distinct colours 2
-INFO screenshot resolver-outcome-message: 4021 bytes PNG
+INFO screenshot resolver-outcome-message: 4013 bytes PNG
 PASS resolver-two-samples-per-attack (got 2, want 2)
 PASS resolver-action-retired
 INFO screenshot resolver-after-retirement: 4038 bytes PNG
@@ -17,7 +17,7 @@ PASS resolver-defend-party-owns-turn: no party actor owned an interactive turn w
 PASS resolver-cursor-reached-defend (got 3, want 3)
 PASS resolver-defend-publishes-its-label  got tiles 164,165,166,165,174,164,169,174,167
 PASS resolver-defend-draws-no-rng (got 0, want 0)
-INFO screenshot resolver-defend-message: 3931 bytes PNG
+INFO screenshot resolver-defend-message: 3935 bytes PNG
 PASS resolver-further-actions-resolved  count 11
 INFO screenshot resolver-after-further-actions: 3371 bytes PNG
 PASS resolver-victory-awaiting-acknowledgement  outcome 1

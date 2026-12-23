@@ -7,7 +7,7 @@
   "exit_meaning": "all assertions passed",
   "expected_exit": 0,
   "ok": true,
-  "wall_clock_seconds": 1.4,
+  "wall_clock_seconds": 1.0,
   "timeouts": {
     "mesen_seconds": 1200,
     "shell_seconds": 1260,
@@ -16,7 +16,7 @@
   "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/celestina-jrpg.nes",
   "rom_name": "celestina-jrpg",
   "symbol_profile": "world",
-  "rom_sha256": "5c39b9a863efdf3bd1c421acc021402a452c34f3b4e825aa0c2f2aa4dac65f08",
+  "rom_sha256": "070b2434fa0a6920278195003bb8455fc043b0e00b4b6658c71fba2be356ae54",
   "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
   "evidence_class": "emulation-verified, authentic execution",
   "meta": {
@@ -32,9 +32,9 @@
     "PASS fx-entered: the battle never became visible",
     "PASS fx-sheet-bounds: the mirrored tile range is not the sheet size (got 9, want 9)",
     "INFO screenshot fx-attack-step-01: 4042 bytes PNG",
-    "INFO screenshot fx-attack-step-02: 4048 bytes PNG",
-    "INFO screenshot fx-attack-step-03: 4063 bytes PNG",
-    "INFO screenshot fx-attack-absent: 4021 bytes PNG",
+    "INFO screenshot fx-attack-step-02: 4038 bytes PNG",
+    "INFO screenshot fx-attack-step-03: 4053 bytes PNG",
+    "INFO screenshot fx-attack-absent: 4013 bytes PNG",
     "PASS fx-driven: no party turn was ever answered",
     "PASS fx-playback: no frame of action playback occurred, so no effect could have been drawn",
     "PASS fx-attack-drawn: an ordinary ATTACK put no effect sprite in OAM at all",
@@ -45,30 +45,30 @@
     "PASS fx-attack-frames: the run did not capture both a frame with the effect and one without",
     "PASS fx-attack-pixels: the effect's own box at (56,56)-(71,63) rendered identically with the effect up and with it gone, so nothing reached the framebuffer",
     "attack effect: 2 turn(s) driven, 47 playback frame(s), 3 step(s), 3 tile(s), 2 cell(s) peak, palettes 1, flips 2",
-    "INFO screenshot fx-settled: 4021 bytes PNG"
+    "INFO screenshot fx-settled: 4013 bytes PNG"
   ],
   "checks": 11,
   "failures": [],
   "blobs": {
     "fx-attack-absent": {
-      "bytes": 4021,
-      "crc32": "817554A5"
+      "bytes": 4013,
+      "crc32": "5D012AAC"
     },
     "fx-attack-step-01": {
       "bytes": 4042,
       "crc32": "108E81E4"
     },
     "fx-attack-step-02": {
-      "bytes": 4048,
-      "crc32": "F1865DE4"
+      "bytes": 4038,
+      "crc32": "20CC038A"
     },
     "fx-attack-step-03": {
-      "bytes": 4063,
-      "crc32": "E3E566F5"
+      "bytes": 4053,
+      "crc32": "8A432CD2"
     },
     "fx-settled": {
-      "bytes": 4021,
-      "crc32": "817554A5"
+      "bytes": 4013,
+      "crc32": "5D012AAC"
     }
   },
   "transport_problems": [],

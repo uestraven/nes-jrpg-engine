@@ -5,8 +5,8 @@ tagged or published.
 
 | artifact | SHA-256 |
 |---|---|
-| Celestina game ROM | `f90b1e38559a28c2e283c3952acdd1ba8aa4e230c67b9304551c3766b5b7be82` |
-| engine demonstration ROM | `e365a06f3f0891acfbc187ba8ff31ffe5fef65e3b68bb0f0dbf2b71da5f15406` |
+| Celestina game ROM | `070b2434fa0a6920278195003bb8455fc043b0e00b4b6658c71fba2be356ae54` |
+| engine demonstration ROM | `3fd098ec34de9d1a1a9f1abeec768ea0dc4a322305e76b9306a9408996e798f2` |
 
 The accepted M2-F.7 artifacts (`310d7e9c…` and `d4d1c382…`, tag
 `m2f7-complete`) are preserved and unchanged.
@@ -258,7 +258,7 @@ confirmation. The measured figure while an effect is up is **4**.
 
 ---
 
-## 7. Three defects, and not one found by reading the code
+## 7. Four defects and a palette limit, and not one found by reading the code
 
 ### 7.1 The sprite pattern table had eleven spare tiles, not nineteen
 
