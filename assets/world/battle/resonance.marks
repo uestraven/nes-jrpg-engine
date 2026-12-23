@@ -88,40 +88,67 @@ react SPORE  dark 4
 
 # -----------------------------------------------------------------------------
 # THE SIGILS
+#
+# -----------------------------------------------------------------------------
+# **BPI-002 WORK PACKAGE D: SHAPE *AND* COLOUR, NOT COLOUR ALONE.**
+#
+# BPI12 requires each mark be identifiable by its SILHOUETTE as well as its
+# hue, because a player who is colour-blind, or who is looking at a 16-pixel
+# creature on a CRT, gets the shape first. So the three are deliberately three
+# different kinds of outline -- a solid teardrop, a radial star and an open
+# crescent -- and each survives being reduced to one colour.
+#
+# **AND THE MASS MOVED FROM COLOUR 2 TO COLOUR 1, WHICH IS WHAT LETS THE
+# PALETTE CARRY THE ELEMENT.** Every sprite palette is `0F <body> 27 0F`:
+# colour 2 is $27 in all four and colour 1 is the only entry that differs. A
+# sigil drawn in colour 2 therefore reads as the same orange whichever palette
+# it is given -- which is exactly what the three marks did before, and why
+# 026-C could only distinguish them by shape. Drawn in colour 1 and given the
+# element's palette from `bt_fx_elem_pal`, fire is red, ice is blue and dark is
+# olive, at ZERO new artwork and zero new CHR.
+#
+# Colour 2 survives as the HIGHLIGHT -- a hot core, a star's centre, a
+# crescent's inner rim -- so each sigil still has internal contrast under a
+# palette whose colour 1 is dark. Colour 3 remains the outline everywhere, for
+# the reason `ind_cursor` records: at native resolution an un-outlined mark in
+# $27 is indistinguishable from MEADOW's enemy body at $28.
 
-# fire -- a flame: narrow apex, wide base, asymmetric lick to the right.
+# fire -- a TEARDROP FLAME: narrow apex, wide rounded base, hot core offset to
+# the right so it does not read as a symmetrical gem.
 mark fire
 ...3....
-..32....
-..322...
-.32223..
-.322223.
-3222223.
-.322223.
+..31....
+..3113..
+.311213.
+.311223.
+3112223.
+.311213.
 ..3333..
 
-# ice -- a six-point star: two diagonals and a vertical, hollow centre.
+# ice -- a SIX-POINT STAR: two diagonals and a horizontal bar, hollow between
+# the arms, tips in colour 3 so the spikes stay sharp against a pale creature.
 mark ice
-3..3..3.
-.3.3.3..
-..323...
-3332333.
-..323...
-.3.3.3..
-3..3..3.
+3..1..3.
+.1.1.1..
+..121...
+3112113.
+..121...
+.1.1.1..
+3..1..3.
 ........
 
 
-
-
-
-# dark -- a filled lozenge, the inverse of the ring.
+# dark -- an OPEN CRESCENT, facing right. The one silhouette of the three with
+# a hole in it, which is what makes it unmistakable at 8x8: a flame is solid, a
+# star is radial, and this is neither. The filled lozenge it replaces read as a
+# gem rather than as a mark, and against a creature's body it lost its outline
+# entirely because every pixel of it was colour 3.
 mark dark
-...3....
-..333...
-.33333..
-3332333.
-.33333..
-..333...
-...3....
+...31...
+.312....
+312.....
+31......
+312.....
+.312....
+...31...
 ........

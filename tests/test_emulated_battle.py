@@ -5960,3 +5960,246 @@ class EmulatedBattleHighlightOwnership(_Battle):
             strays, [],
             f"a write landed past the end of bt_pose, which is what a "
             f"sentinel index produces: {strays[:4]}")
+
+
+class EmulatedActionEffects(_Battle):
+    """BPI-002: the differentiated action presentation, from the PPU's OAM.
+
+    **A FAMILY TABLE THAT ASSEMBLES IS NOT AN EFFECT THAT DRAWS.** Every table
+    the effect player reads is compiler-emitted and every index is bounded, so
+    the whole package can be perfectly correct as data and put nothing on the
+    screen -- which is the shape of `BT_F_CURSOR` exactly: set on every cursor
+    move, consumed by nothing, with `bt_cmd` right throughout and two Mesen
+    checks passing while the Executive found it in thirty seconds of play. So
+    every oracle here reads OAM.
+
+    **AND THE SHARPEST ONE IS THE ORDINARY ATTACK.** `act_ability` is zeroed
+    at battle initialization and cleared to ZERO at retirement -- a value that
+    is IN RANGE -- so a dispatch that consults the index without the command
+    kind reads ability 0, which on this content is FLAME. Measured on the
+    first build of this module: every sword swing drew fire magic's bloom in
+    red, for 47 frames, with every table correct. `abil_current`'s own header
+    predicts it in as many words.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.s.enter_battle()
+        self.tiles = support.battle_effect_tiles()
+        self.fam = self.families()
+        self.FX = support.battle_effect_families()
+        self.pal = support.battle_effect_palettes()
+
+    # ---- helpers -------------------------------------------------------
+
+    def families(self):
+        inc = (support.REPO / "build" / "generated"
+               / "world_battle_data.inc").read_text()
+        row = inc.split("bt_abil_family:")[1].split("\n")[1]
+        return [int(v) for v in row.split(".byte")[1].split(",")]
+
+    def shape_of(self, tile):
+        for shape, frames in self.tiles.items():
+            if tile in frames:
+                return shape, frames.index(tile)
+        return None, None
+
+    def effect_sprites(self):
+        return support.battle_effect_sprites(self.s, self.tiles)
+
+    def attack(self):
+        support.battle_move_to_command(self.s, support.BT_CMD["ATTACK"])
+        self.s.chord(support.BUTTON_A)
+        self.s.chord(support.BUTTON_A)
+
+    def watch(self, frames):
+        """-> [(phase, [sprite, ...])] one row per frame."""
+        rows = []
+        for _ in range(frames):
+            if self.s.u8("bt_phase") == support.BT_PHASE["EXIT"]:
+                break
+            self.s.nes.run_frames(1)
+            rows.append((self.s.u8("bt_phase"), self.effect_sprites()))
+        return rows
+
+    def affordable(self, actor, aid, tabs):
+        if tabs["ckind"][aid] != support.CK_MP:
+            return True
+        have = (self.s.u8("cb_mp_lo", actor)
+                + 256 * self.s.u8("cb_mp_hi", actor))
+        return have >= tabs["camt"][aid]
+
+    def cast_family(self, wanted):
+        """Drive the first affordable ability of `wanted`, and watch it.
+
+        -> (rows, ability id). Fails naming the CONTENT when no member can
+        reach an affordable ability of that family, because that is a
+        statement about the authored lists rather than about the engine.
+        """
+        tabs = support.ability_tables()
+        for _ in range(14):
+            self.s.wait_for_a_turn(limit=400)
+            actor = self.s.u8("act_actor")
+            if actor == support.CB_EMPTY or actor >= support.PTY_MAX:
+                self.s.nes.run_frames(8)
+                continue
+            char = self.s.u8("pty_id", actor)
+            pos = support.submenu_row_matching(
+                char,
+                lambda a, tt: (self.fam[a] == wanted
+                               and self.affordable(actor, a, tt)))
+            if pos is None:
+                support.battle_move_to_command(self.s,
+                                               support.BT_CMD["DEFEND"])
+                self.s.chord(support.BUTTON_A)
+                self.s.nes.run_frames(support.BT_ANIM_FRAMES
+                                      + support.BT_READ_FRAMES + 8)
+                continue
+            aid = support.ability_at_menu_position(char, pos)
+            support.battle_cast_row(self.s, pos[1], pos[0])
+            return self.watch(support.BT_ANIM_FRAMES + 8), aid
+        self.fail(f"no party member reached an affordable family-{wanted} "
+                  f"ability inside the budget; the authored lists no longer "
+                  f"carry one the shipped party can pay for")
+
+    # ---- the oracles ----------------------------------------------------
+
+    def test_an_ordinary_attack_draws_the_slash_and_not_a_spell(self):
+        """**THE DEFECT THIS MODULE SHIPPED AND THIS CAUGHT.**
+
+        An ATTACK publishes no ability, but `act_ability` reads 0 rather than
+        out of range -- so the test is not "an effect appeared" but "the
+        effect is the PHYSICAL family's artwork, in the neutral palette".
+        """
+        self.s.wait_for_a_turn(limit=400)
+        self.attack()
+        rows = self.watch(support.BT_ANIM_FRAMES + 8)
+        up = [(p, ss) for p, ss in rows if ss]
+        self.assertTrue(up, "an ATTACK drew no effect sprite at all")
+        shapes = {self.shape_of(s["tile"])[0] for _p, ss in up for s in ss}
+        self.assertEqual(
+            shapes, {"sweep"},
+            f"an ordinary ATTACK drew {sorted(shapes)}; the bloom is magic's "
+            f"and reaching it means the dispatch read `act_ability` without "
+            f"the command kind")
+        pals = {s["attr"] & 3 for _p, ss in up for s in ss}
+        want = self.pal[0]                      # element 0 is `none`
+        self.assertEqual(
+            pals, {want},
+            f"the slash was drawn in sprite palette(s) {sorted(pals)} and a "
+            f"physical strike has no element, so it must be {want}")
+
+    def test_every_frame_of_the_shape_is_shown_in_order(self):
+        """The tile stride is `frame` alone, so a shape that showed only its
+        first frame would still be a perfectly valid static sprite."""
+        self.s.wait_for_a_turn(limit=400)
+        self.attack()
+        rows = self.watch(support.BT_ANIM_FRAMES + 8)
+        seen = []
+        for _p, ss in rows:
+            for s in ss:
+                f = self.shape_of(s["tile"])[1]
+                if not seen or seen[-1] != f:
+                    seen.append(f)
+        self.assertEqual(
+            seen, sorted(set(seen)),
+            f"the shape's frames were shown as {seen}, which is not "
+            f"ascending -- a reordered sheet animates backwards")
+        self.assertGreater(
+            len(set(seen)), 1,
+            f"only frame(s) {sorted(set(seen))} were ever shown, so the "
+            f"effect is a static sprite rather than an animation")
+
+    def test_a_four_cell_family_draws_all_four_flips(self):
+        """**ONE QUADRANT TILE IS A WHOLE RADIAL BURST, AND THE FLIP IS WHAT
+        MAKES IT ONE.** Without the flips the four cells are four copies of
+        the same quadrant, which reads as a staircase rather than a burst --
+        and every tile index is still correct, so nothing that reads tiles
+        can see it.
+        """
+        rows, _aid = self.cast_family(self.FX["MAGIC"])
+        flips = {s["attr"] & 0xC0 for _p, ss in rows for s in ss}
+        self.assertEqual(
+            flips, {0x00, 0x40, 0x80, 0xC0},
+            f"the burst drew flips {sorted(hex(f) for f in flips)}; all four "
+            f"are needed for the quadrants to meet")
+
+    def test_fire_and_the_neutral_families_are_drawn_in_different_palettes(self):
+        """BPI05, on the screen rather than in the table. The elements are
+        distinguished by sprite palette, which is the only axis the four
+        `0F <body> 27 0F` palettes afford."""
+        rows, aid = self.cast_family(self.FX["MAGIC"])
+        tabs = support.ability_tables()
+        el = tabs["elem"][aid]
+        pals = {s["attr"] & 3 for _p, ss in rows for s in ss}
+        want = self.pal[el]
+        self.assertEqual(
+            pals, {want},
+            f"the element-{el} burst drew palette(s) {sorted(pals)} and the "
+            f"generated map says {want}")
+        self.assertNotEqual(
+            want, self.pal[0],
+            f"element {el} shares the neutral palette, so this content's "
+            f"magic cannot be told from its sword swings by colour")
+
+    def test_no_effect_outlives_its_action(self):
+        """**OAM HOLDS THE PREVIOUS FRAME'S COMPOSITION**, so the frame on
+        which playback ends still shows what the sprite pass built while the
+        phase was ANIM. One trailing frame is that lag; two would be an effect
+        drawn after its action."""
+        self.s.wait_for_a_turn(limit=400)
+        self.attack()
+        rows = self.watch(support.BT_ANIM_FRAMES + 24)
+        after = [p for p, ss in rows
+                 if ss and p != support.BT_PHASE["ANIM"]]
+        self.assertLessEqual(
+            len(after), 1,
+            f"an effect was drawn on {len(after)} frames outside playback, "
+            f"in phases {sorted(set(after))}")
+
+    def test_the_effect_stays_inside_the_per_scanline_sprite_limit(self):
+        """The compile-time bound is pessimistic by construction; this is the
+        measured figure on the real PPU, which is a different claim."""
+        rows, _aid = self.cast_family(self.FX["MAGIC"])
+        worst = 0
+        for _p, ss in rows:
+            if not ss:
+                continue
+            lines = [0] * 248
+            for s in self.s.live_sprites():
+                for line in range(s["y"], min(s["y"] + 8, 248)):
+                    lines[line] += 1
+            worst = max(worst, max(lines))
+        self.assertGreater(worst, 0, "no frame had any sprite at all")
+        self.assertLessEqual(
+            worst, 8,
+            f"{worst} sprites shared a scanline while an effect was drawn; "
+            f"the hardware shows EIGHT")
+
+    def test_the_cells_sit_at_their_authored_offsets_from_the_target(self):
+        """**THE ANCHOR IS RE-READ EVERY CELL, AND THE PROTOTYPE DID NOT.** It
+        added each offset to `tmp0`/`tmp1` and stored the result back, so cell
+        1 was placed relative to cell 0 and the effect walked off the creature
+        -- with every tile index still correct, which is the class of defect
+        `break_enemy_walker_scratch.py` already records.
+        """
+        rows, _aid = self.cast_family(self.FX["MAGIC"])
+        layout = support.battle_effect_layout(self.FX["MAGIC"])
+        checked = 0
+        for _p, ss in rows:
+            if len(ss) != len(layout):
+                continue
+            xs = sorted(s["x"] for s in ss)
+            ys = sorted(s["y"] for s in ss)
+            wx = sorted((xs[0] - min(dx for dx, _ in layout)) + dx
+                        for dx, _ in layout)
+            wy = sorted((ys[0] - min(dy for _, dy in layout)) + dy
+                        for _, dy in layout)
+            self.assertEqual(xs, wx, "the cells' x offsets are not the "
+                                     "authored layout's")
+            self.assertEqual(ys, wy, "the cells' y offsets are not the "
+                                     "authored layout's")
+            checked += 1
+        self.assertGreater(checked, 0,
+                           "no frame drew the family's full cell count, so "
+                           "the layout was never compared")

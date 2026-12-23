@@ -346,6 +346,9 @@ PF_COUNT            = 17
 .global battle_enter, battle_frame, battle_compose, battle_restore
 .global battle_fade_in, battle_fade_out
 .global ms_draw_16x24_at, ms_draw_8x8
+; BPI-002: the action effect player, in bank 4 beside the scene body, so the
+; call is an ordinary `jsr` and not a far call.
+.global bt_fx_tick
 
 ; THE SWITCHABLE BANK THE SCENE BODY OCCUPIES. Bank 2 is the M2-A probe's and
 ; bank 3 its decoy, so the battle scene takes bank 4. Code AND its background

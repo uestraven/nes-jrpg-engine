@@ -87,3 +87,191 @@ icon ind_mark
 ..323...
 ...3....
 ........
+
+# =============================================================================
+# BPI-002: THE ACTION EFFECT SHAPES
+#
+# Three three-frame shapes, NINE 8x8 tiles, authored HERE rather than in a new
+# sheet so they take tile indices and CHR through the one path the indicators
+# and the Resonance sigils already use -- and so the EXISTING sprite-pattern
+# budget check counts them. A separate sheet would bypass it.
+#
+# -----------------------------------------------------------------------------
+# WHY THREE SHAPES OF THREE FRAMES, AND NOT TEN ANIMATIONS
+#
+# **THE SPRITE PATTERN TABLE HAS ELEVEN SPARE TILES, NOT NINETEEN.** Work
+# package A's assessment said nineteen and it was wrong: forty poses at six
+# tiles each is 240, plus the two indicators and the three Resonance sigils is
+# 245 of the 256 a tile index can name -- and 4,096 bytes is exactly 256 tiles,
+# because MMC3's R2-R5 map precisely the 4 KiB table and there is no fifth
+# window to add. The compiler found it in one build:
+#
+#   "40 frames and 17 icons encode to 4112 bytes, over the 4096-byte sprite
+#    pattern table at CHR units 16..19"
+#
+# -- which is the budget check doing its job on a twelve-tile sheet that had
+# been sized against a figure nobody had rebuilt. A first draft before THAT one
+# gave each presentation family its own frames and wanted 102 tiles.
+#
+# So: three shapes of three frames is NINE, with two spare. What makes a family
+# recognisable is mostly FREE and none of it is pixels:
+#
+#   * the cell LAYOUT is table data in bank 6 -- a slash that crosses a
+#     creature, a burst that blooms from its centre and a reaction that
+#     converges on it are three animations from offsets;
+#   * the FLIP is an OAM attribute bit, derived from the cell index, so one
+#     quadrant tile draws a whole radial burst;
+#   * the PALETTE is a per-sprite attribute, which is what carries the element.
+#
+# Three frames is also BETTER PACING than four, not a compromise: `bt_timer`
+# runs 48 frames, so three steps are sixteen frames each and the effect spans
+# the whole action, where four eight-frame steps ended two thirds of the way
+# through. It costs one more `lsr` in bank 4.
+#
+# -----------------------------------------------------------------------------
+# THE COLOUR CONTRACT, AND WHY IT DIFFERS BY SHAPE
+#
+# All four sprite palettes are `0F <body> 27 0F`: colour 2 is $27 in every one,
+# colour 3 is black in every one, and colour 1 is the only entry that differs
+# -- $11 blue, $15 red, $1A green, $18 olive. So where a shape puts its MASS
+# decides whether the palette can recolour it:
+#
+#   SWEEP draws its mass in colour 2, so it reads as the same bright orange
+#         whatever palette it is given. A physical strike has no element and
+#         must not pretend to one.
+#
+#   BLOOM draws its mass in colour 1 with a colour-2 core, so the palette
+#         selects the element: fire red, ice blue, dark olive, neutral green.
+#         That is BPI05, and it costs no artwork.
+#
+#   SPARK draws in both, because a Resonance reaction is an elemental event
+#         that must also read as distinct from the spell that triggered it.
+#
+# Colour 3 is the outline everywhere, for the reason `ind_cursor` records: at
+# native resolution an un-outlined effect in $27 is indistinguishable from
+# MEADOW's enemy body at $28.
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# fx_sweep_0..2 -- THE PHYSICAL SLASH.
+#
+# A diagonal stroke from upper-left to lower-right. Cell 0 is drawn unflipped
+# and cell 1 horizontally flipped, so the pair forms a broad X across sixteen
+# pixels: an impact mark rather than a line. The three frames are the stroke
+# appearing, striking at full length, and breaking up.
+# **THE STROKE REACHES THE BOTTOM-RIGHT CORNER, AND IT HAS TO.** The first
+# draft ran corner to corner but petered out at column 5, so the mirrored pair
+# composed as `\ /` with a four-pixel GAP between them -- two diverging
+# scratches rather than one strike. Nothing about the authored grid showed
+# that; the composition did, which is the lesson 020-D already records about
+# verifying artwork by what is RENDERED rather than by what is drawn.
+icon fx_sweep_0
+........
+........
+........
+........
+...3....
+....23..
+.....23.
+......23
+
+icon fx_sweep_1
+3.......
+23......
+.23.....
+..23....
+...23...
+....23..
+.....23.
+......23
+
+icon fx_sweep_2
+3.......
+2.......
+........
+..2.....
+........
+....2...
+........
+......3.
+
+# -----------------------------------------------------------------------------
+# fx_bloom_0..2 -- THE MAGICAL BURST.
+#
+# One QUADRANT of a diamond burst whose centre is this tile's bottom-right
+# corner. Drawn at four offsets with the flip taken from the cell index -- none,
+# horizontal, vertical, both -- the four copies meet at that corner and form a
+# complete radial burst from a single tile.
+#
+# The frames are concentric: a filled diamond, a hollow expanding ring, and a
+# thin dispersing arc. Mass in colour 1 so the palette carries the element;
+# colour 2 is the hot core and colour 3 the leading edge.
+icon fx_bloom_0
+........
+........
+........
+.......3
+......31
+.....311
+....3112
+...31122
+
+icon fx_bloom_1
+........
+.......3
+......32
+.....321
+....3211
+...3211.
+..3211..
+.3211...
+
+icon fx_bloom_2
+......31
+.....31.
+....31..
+...31...
+..31....
+.31.....
+31......
+1.......
+
+# -----------------------------------------------------------------------------
+# fx_spark_0..2 -- THE RESONANCE REACTION.
+#
+# A chevron that CONVERGES on the mark rather than radiating from it, which is
+# what distinguishes a reaction from the spell that triggered it: four of them
+# travel inward from the corners of a 16x16 box and meet. The third frame is
+# the meeting itself -- a bright colour-2 flash at the corner.
+#
+# Drawn with the same cell-index flip as the bloom, so one tile serves all four
+# directions of travel.
+icon fx_spark_0
+33......
+3221....
+.322....
+..32....
+...3....
+........
+........
+........
+
+icon fx_spark_1
+........
+........
+........
+........
+....33..
+....3221
+.....322
+......32
+
+icon fx_spark_2
+........
+........
+........
+.....3..
+....323.
+...32223
+....323.
+.....3..

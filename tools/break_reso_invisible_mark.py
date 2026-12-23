@@ -13,8 +13,8 @@ import pathlib
 import sys
 
 DEFAULT = "src/world/battle.s"
-ANCHOR = "        lda #BT_ICON_PALETTE\n        sta tmp3\n        jsr ms_draw_8x8\n        ldy cnt0\n        jsr bt_enemy_bit        ; A = 1 << Y; the slot's bit, not an enemy's"
-REPLACE = "        lda #BT_ICON_PALETTE\n        sta tmp3\n                                ; DEFECT: the sigil is not drawn\n        ldy cnt0\n        jsr bt_enemy_bit        ; A = 1 << Y; the slot's bit, not an enemy's"
+ANCHOR = "        lda tmp5\n        sta tmp3\n        jsr ms_draw_8x8\n        ldy cnt0\n        jsr bt_enemy_bit        ; A = 1 << Y; the slot's bit, not an enemy's"
+REPLACE = "        lda tmp5\n        sta tmp3\n                                ; DEFECT: the sigil is not drawn\n        ldy cnt0\n        jsr bt_enemy_bit        ; A = 1 << Y; the slot's bit, not an enemy's"
 
 
 def main(argv):

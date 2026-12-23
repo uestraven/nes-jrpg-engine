@@ -1,0 +1,33 @@
+# physical -- an ordinary ATTACK, no ability
+
+{
+  "frames": 112,
+  "frames_with_an_effect": 47,
+  "max_cells": 2,
+  "shapes": [
+    "sweep"
+  ],
+  "frames_shown": [
+    0,
+    1,
+    2
+  ],
+  "palettes": [
+    2
+  ],
+  "flips": [
+    0,
+    64
+  ],
+  "spr_peak_while_up": 4,
+  "frames_after_playback": 1
+}
+
+frame phase timer cells shape frames pal flip peak
+    1     4     0     0      -      -   -            -    3@60
+    4     5    48     0      -      -   -            -    3@60
+    5     5    47     2  sweep      0   2     0x0,0x40    4@48
+   20     5    31     2  sweep      1   2     0x0,0x40    4@48
+   36     5    15     2  sweep      2   2     0x0,0x40    4@48
+   51     2    48     2  sweep      2   2     0x0,0x40    4@48
+   52     2    47     0      -      -   -            -    2@32

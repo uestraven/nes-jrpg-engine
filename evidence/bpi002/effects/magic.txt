@@ -1,0 +1,35 @@
+# magic -- a single-target magic via ability 0, element 1, by character 3
+
+{
+  "frames": 112,
+  "frames_with_an_effect": 47,
+  "max_cells": 4,
+  "shapes": [
+    "bloom"
+  ],
+  "frames_shown": [
+    0,
+    1,
+    2
+  ],
+  "palettes": [
+    1
+  ],
+  "flips": [
+    0,
+    64,
+    128,
+    192
+  ],
+  "spr_peak_while_up": 4,
+  "frames_after_playback": 1
+}
+
+frame phase timer cells shape frames pal flip peak
+    1     4     0     0      -      -   -            -    3@60
+    4     5    48     0      -      -   -            -    3@60
+    5     5    47     4  bloom      0   1 0x0,0x40,0x80,0xc0    4@44
+   20     5    31     4  bloom      1   1 0x0,0x40,0x80,0xc0    4@44
+   36     5    15     4  bloom      2   1 0x0,0x40,0x80,0xc0    4@44
+   51     2    48     4  bloom      2   1 0x0,0x40,0x80,0xc0    4@44
+   52     2    47     0      -      -   -            -    2@32

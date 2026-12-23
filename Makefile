@@ -124,6 +124,7 @@ WORLD_OWN := \
   src/world/wtext.s \
   src/world/party.s \
   src/world/battle.s \
+  src/world/battle_fx.s \
   src/world/battle_entry.s \
   src/world/combat.s \
   src/world/combat_sched.s \
@@ -422,20 +423,24 @@ RESOLVE_ROM  := $(BUILD)/$(RESOLVE_NAME).nes
 # ROM; and it is the only configuration defining `RESOLVER_TEST_HOOKS`, the
 # test-only cost injection that makes NC-A12 discriminating. The production
 # build charges zero, which is the ratified cost of every authorized action.
-# ---- BPI-002 feasibility. MEASURES the presentation package's cost. ------
-# Bank 4 has zero authorised bytes left, so the prototype cannot live in the
-# production build even temporarily: the ceiling assertion is what stops an
-# unauthorised draw reaching an artifact. Four overrides plus the define,
-# exactly as every other isolated build here.
-FX_NAME ?= jrpg-fx-feasibility
-FX_GEN  ?= build/generated-fx
-FX_OBJ  ?= build/obj-fx
+# ---- BPI-002 feasibility, RETIRED -----------------------------------------
+# It measured what the presentation package costs while bank 4 had zero
+# authorised bytes left. Headquarters then authorised the measured request --
+# bank 4 to 4,584 and bank 6 to 4,226 -- and BPI-002's production
+# implementation adopted `src/world/battle_fx.s` into `WORLD_OWN` and removed
+# the `BPI002_FEASIBILITY` gate, after which this target would link the module
+# TWICE and fail at the link rather than measure anything.
+#
+# Kept as a recipe that says so, for the reason the retired resonance and
+# dispatch targets are: a target that quietly vanishes is indistinguishable
+# from one nobody noticed was stale. Its figures are the record in
+# `docs/milestones/BPI002_REPORT.md`.
 fx-feasibility:
-	$(MAKE) --no-print-directory world \
-	    WORLD_NAME=$(FX_NAME) \
-	    GEN=$(FX_GEN) OBJ=$(FX_OBJ) \
-	    WORLD_EXTRA=src/world/battle_fx.s \
-	    WORLD_CA65EXTRA=-DBPI002_FEASIBILITY=1
+	@echo "RETIRED: battle_fx.s is in WORLD_OWN as of BPI-002, and the"
+	@echo "BPI002_FEASIBILITY gate is gone. The feasibility figures stand in"
+	@echo "docs/milestones/BPI002_REPORT.md. Build the production ROM with"
+	@echo "'make world' instead."
+	@false
 
 resolver-fixture:
 	$(MAKE) --no-print-directory world \

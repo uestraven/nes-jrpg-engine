@@ -7894,6 +7894,225 @@ class HostResonanceMarkPlacement(unittest.TestCase):
                       "two would occupy one 8x8 box")
 
 
+class HostBattleEffects(unittest.TestCase):
+    """**BPI-002: THE DATA-DRIVEN ACTION PRESENTATION, CHECKED WHERE IT LIVES.**
+
+    The effect player has no range guard on the family it is handed, and that
+    is deliberate: all three sources are bounded at their own source, so a
+    fourth guard would be six bytes of a bank at its ratified ceiling spent
+    re-checking the asset compiler. These are the checks that take its place,
+    and they fail at BUILD time rather than drawing nothing at run time.
+
+    The companion claim is in the compiler itself -- `_validate_fx_icons`
+    refuses a sheet whose frames are missing or reordered -- because a
+    reordered frame animates backwards while rendering perfectly plausible
+    artwork, which is invisible to every oracle that reads state.
+    """
+
+    ROOT = REPO / "assets" / "world"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.b = gw.load_battle(cls.ROOT)
+        gw.validate_battle(cls.b, cls.ROOT)
+        _f, icons = gw.parse_battle_sprites(
+            cls.ROOT / "battle" / "icons.battlesprites")
+        cls.icons = icons
+
+    def test_every_family_the_table_names_is_in_range(self):
+        """The guard the runtime does not carry."""
+        self.assertEqual(sorted(gw.BT_FX_TABLE), list(range(gw.BT_FX_FAMILIES)),
+                         "the family table is not a dense range, so "
+                         "`bt_fx_tile, y` could index a hole")
+
+    def test_every_ability_resolves_to_a_family_in_range(self):
+        """`bt_abil_family` is what the runtime indexes with, after bounding
+        `act_ability` and nothing else."""
+        inc = (REPO / "build" / "generated" / "world_battle_data.inc")
+        if not inc.exists():
+            self.skipTest("generated tables missing; run `make world-assets`")
+        text = inc.read_text()
+        row = text.split("bt_abil_family:")[1].split("\n")[1]
+        fam = [int(v) for v in row.split(".byte")[1].split(",")]
+        self.assertEqual(len(fam), len(self.b["abilities"]),
+                         "the family table has a row count the ability list "
+                         "does not")
+        for i, f in enumerate(fam):
+            with self.subTest(ability=self.b["abilities"][i]["name"]):
+                self.assertLess(f, gw.BT_FX_FAMILIES)
+
+    def test_no_family_draws_more_cells_than_its_layout_carries(self):
+        """A short layout row would index the NEXT family's offsets, which is
+        the fixed-width-row hazard the packed table replaced."""
+        for fam, (_shape, _nf, ncells, cells) in gw.BT_FX_TABLE.items():
+            with self.subTest(family=fam):
+                self.assertLessEqual(ncells, gw.BT_FX_CELLS_MAX)
+                self.assertGreaterEqual(
+                    len(cells), ncells,
+                    f"family {fam} draws {ncells} cells from a layout of "
+                    f"{len(cells)}")
+
+    def test_no_family_asks_for_a_frame_its_shape_does_not_have(self):
+        """**THE TILE STRIDE IS `frame` ALONE AND THAT IS WHAT BOUNDS IT.**
+        Every cell of a frame shares one tile, so the only index into the
+        sheet is the frame, and `bt_fx_frames` is the only thing checking it.
+        """
+        for fam, (shape, nframes, _nc, _cells) in gw.BT_FX_TABLE.items():
+            with self.subTest(family=fam):
+                self.assertIn(shape, gw.FX_SHAPES)
+                self.assertLessEqual(
+                    nframes, gw.FX_SHAPE_FRAMES,
+                    f"family {fam} plays {nframes} frames of a "
+                    f"{gw.FX_SHAPE_FRAMES}-frame shape, so its last frame "
+                    f"would read into the next shape")
+                self.assertGreater(nframes, 0)
+
+    def test_the_sheet_carries_every_shape_and_frame_in_order(self):
+        want = gw.fx_shape_frame_names()
+        have = [n for n in self.icons if n in set(want)]
+        self.assertEqual(have, want)
+
+    def test_the_runtime_shift_matches_the_frame_count(self):
+        """**THE FRAME IS `elapsed >> n` AND `n` IS NOT A FREE CHOICE.**
+        `BT_ANIM_FRAMES` is 48, so three frames needs a shift of four: 47 >> 4
+        is 2. A shift of three would ask for frame 5 of a three-frame shape,
+        which `bt_fx_frames` would reject -- the effect would simply stop two
+        thirds of the way through and nothing would say why.
+        """
+        src = (REPO / "src" / "world" / "battle_fx.s").read_text()
+        body = src[src.index(".proc bt_fx_tick"):]
+        body = body[:body.index("cmp bt_fx_frames")]
+        shifts = body.count("        lsr a\n")
+        # Read from `world.inc`, not from a literal here: a default of 48 would
+        # have quietly agreed with the source on the day somebody changed the
+        # animation length, which is the one day this test exists for.
+        inc = (REPO / "src" / "world" / "world.inc").read_text()
+        anim = int(re.search(r"^BT_ANIM_FRAMES\s*=\s*(\d+)", inc,
+                             re.MULTILINE).group(1))
+        self.assertEqual(
+            (anim - 1) >> shifts, gw.FX_SHAPE_FRAMES - 1,
+            f"the player shifts the elapsed count by {shifts}, which over "
+            f"{anim} frames yields {((anim - 1) >> shifts) + 1} steps against "
+            f"a {gw.FX_SHAPE_FRAMES}-frame shape")
+
+    def test_every_element_has_a_palette_and_it_is_one_of_the_four(self):
+        """BPI05. A palette outside 0-3 would set an OAM flip or priority bit
+        instead of selecting a colour, which renders a mirrored effect rather
+        than failing."""
+        for el in self.b["elements"]:
+            with self.subTest(element=el):
+                self.assertIn(el, gw.FX_ELEM_PALETTE,
+                              f"element {el!r} has no effect palette")
+                self.assertIn(gw.FX_ELEM_PALETTE[el], (0, 1, 2, 3))
+
+    def test_the_elements_the_content_uses_are_visibly_distinct(self):
+        """**BPI05 IS ABOUT WHAT A PLAYER CAN TELL APART, NOT ABOUT COVERAGE.**
+        Every element having *a* palette is satisfied by giving them all the
+        same one. The elements the shipped content actually applies must have
+        DIFFERENT palettes, or fire and ice read identically.
+        """
+        used = {a.get("element", "none") for a in self.b["abilities"]}
+        pals = {el: gw.FX_ELEM_PALETTE[el] for el in used}
+        self.assertEqual(
+            len(set(pals.values())), len(pals),
+            f"the elements this content uses share palettes: {pals}")
+
+    def test_the_mark_sigils_are_drawn_so_a_palette_can_recolour_them(self):
+        """**BPI12: COLOUR *AND* SHAPE.** Colour 2 is $27 in all four sprite
+        palettes and colour 1 is the only entry that differs, so a sigil whose
+        mass is colour 2 reads as the same orange whichever palette it is
+        given -- which is what the three marks did before BPI-002 and why
+        026-C could distinguish them only by silhouette.
+        """
+        reso = gw.parse_resonance(self.ROOT / "battle" / "resonance.marks")
+        for el, rows in reso["marks"].items():
+            with self.subTest(element=el):
+                flat = [p for row in rows for p in row]
+                ones = flat.count(1)
+                twos = flat.count(2)
+                self.assertGreater(
+                    ones, twos,
+                    f"the {el} sigil has {ones} pixels of colour 1 against "
+                    f"{twos} of colour 2, so its mass is in the entry every "
+                    f"palette shares and the element cannot recolour it")
+
+    def test_the_mark_sigils_have_distinct_silhouettes(self):
+        """The same claim from the other side: strip the colour entirely and
+        the three must still be three different shapes, for a player who is
+        colour-blind or looking at a 16-pixel creature."""
+        reso = gw.parse_resonance(self.ROOT / "battle" / "resonance.marks")
+        shapes = {el: tuple(tuple(1 if p else 0 for p in row) for row in rows)
+                  for el, rows in reso["marks"].items()}
+        self.assertEqual(len(set(shapes.values())), len(shapes),
+                         "two sigils reduce to the same silhouette")
+
+    def test_the_effect_fits_inside_the_per_scanline_sprite_limit(self):
+        """**A COMPUTED BOUND OVER EVERY (FORMATION, TARGET, FAMILY), AND IT
+        IS PESSIMISTIC ON PURPOSE.** VP13 suppresses the struck combatant's
+        own sigil while its action plays, so "every combatant marked AND an
+        effect drawn on one of them" is unreachable at run time -- which is
+        the right direction for a bound that must hold against content nobody
+        has played yet, and the reason no runtime oracle confirms this figure
+        the way `EmulatedResonanceOccupancy` confirms the marks-only one.
+        """
+        got = self.b["_mark_placement"]
+        self.assertLessEqual(
+            got["fx_peak"], 8,
+            f"family {got['fx_family']} over {got['fx_formation']} would "
+            f"place {got['fx_peak']} sprites on scanline {got['fx_at']}")
+        # PINNED, not bounded: `<= 8` is satisfied by a layout that has crept
+        # to the hardware's exact limit with no margin for another indicator.
+        self.assertEqual(
+            got["fx_peak"], 7,
+            f"the computed peak with an effect composed moved to "
+            f"{got['fx_peak']}; it was 7, one short of the hardware limit")
+        # And the marks-only figure must NOT have moved, because a runtime
+        # oracle confirms that one independently.
+        self.assertEqual(got["peak"], 5)
+
+    def test_a_missing_effect_frame_is_refused(self):
+        """The negative half: without this the runtime reads `shape_base +
+        frame` into whatever follows the sheet."""
+        icons = dict(self.icons)
+        del icons[gw.fx_shape_frame_names()[-1]]
+        with self.assertRaises(gw.AssetError) as ctx:
+            gw._validate_fx_icons(icons, pathlib.Path("icons.battlesprites"))
+        self.assertIn("no effect artwork", str(ctx.exception))
+
+    def test_a_reordered_effect_frame_is_refused(self):
+        names = gw.fx_shape_frame_names()
+        icons = {}
+        for n in self.icons:
+            icons[n] = self.icons[n]
+        swapped = {}
+        for n, v in icons.items():
+            if n == names[0]:
+                swapped[names[1]] = icons[names[1]]
+            elif n == names[1]:
+                swapped[names[0]] = icons[names[0]]
+            else:
+                swapped[n] = v
+        with self.assertRaises(gw.AssetError) as ctx:
+            gw._validate_fx_icons(swapped, pathlib.Path("icons.battlesprites"))
+        self.assertIn("animates backwards", str(ctx.exception))
+
+    def test_the_sprite_pattern_table_still_has_room(self):
+        """**ELEVEN SPARE TILES, NOT NINETEEN.** Work package A's assessment
+        said nineteen and the compiler's own budget check corrected it in one
+        build. Forty poses at six tiles each is 240, plus two indicators,
+        three sigils and nine effect frames is 254 of the 256 a tile index can
+        name -- and 4 KiB is exactly 256 tiles, because MMC3's R2-R5 map
+        precisely the sprite pattern table and there is no fifth window.
+        """
+        nframes = sum(len(c) for c in self.b["_chars"])
+        used = nframes * gw.BT_SPRITE_TILES + len(self.b["_icons"])
+        self.assertEqual(
+            used, 254,
+            f"the sprite pattern table holds {used} tiles; it was 254, with "
+            f"two spare")
+        self.assertLessEqual(used, 256)
+
+
 class HostResonanceSharedSystem(unittest.TestCase):
     """**R16: THE PARTY AND THE ENEMIES SHARE ONE SYSTEM, AND CONTENT IS HALF
     OF WHETHER THAT IS OBSERVABLE.**
@@ -9829,7 +10048,12 @@ class HostPythonDriverControlAnchors(unittest.TestCase):
                # 025-E's twelve ability, cost, status and behaviour controls.
                "run_abil_controls.py",
                # 026-F's twelve Resonance controls.
-               "run_resonance_controls.py")
+               "run_resonance_controls.py",
+               # BPI-002's three presentation controls. Registered in the
+               # same change that creates the driver, which is the rule this
+               # class exists to enforce after `run_resonance_controls.py`
+               # went three work packages unchecked.
+               "run_bpi002_controls.py")
     #: **EXEMPT, WITH THE REASON, AND NOTHING ELSE MAY BE.** A driver that is
     #: neither checked nor exempt is a driver nobody validates -- which is how
     #: `run_resonance_controls.py` went three work packages without its
@@ -9902,7 +10126,10 @@ class HostPythonDriverControlAnchors(unittest.TestCase):
         #: AS A STALE ANCHOR**, which is the false alarm this class exists
         #: not to raise -- and it raised it for all three the moment the
         #: module was adopted, which is the list working rather than failing.
-        "src/world/combat_abil.s")
+        "src/world/combat_abil.s",
+        #: ADOPTED INTO PRODUCTION BY BPI-002, and patchable because all
+        #: three of its presentation controls break it.
+        "src/world/battle_fx.s")
 
     def driver_controls(self, driver):
         """-> (patches, keys) named by one driver's CONTROLS table.
@@ -10336,7 +10563,14 @@ class HostM2f1ResourceMetadata(unittest.TestCase):
     #: directed in the same message -- cost 12 more: the consumed mark's
     #: element is recorded before `reso_claim` clears it and the renderer
     #: keeps the sigil up until the consuming attack reaches its outcome.
-    BANK04_CEILING = 4430
+    #: **4,584, RAISED BY HEADQUARTERS ON BPI-002's MEASURED REQUEST.** The
+    #: differentiated action presentation: `battle_fx.s`, the effect player,
+    #: adopted into `WORLD_OWN` from the feasibility build that measured it,
+    #: plus the one call site in the sprite pass and the mark renderer's
+    #: per-element palette. The figure is the feasibility build's, not an
+    #: estimate -- `make fx-feasibility` linked the module and `ld65` sized it
+    #: before the request was submitted.
+    BANK04_CEILING = 4584
 
     #: **THE RATIFIED BANK 5 AND BANK 6 CEILINGS, ASSERTED FOR THE FIRST TIME
     #: HERE.** Bank 5 had only a figure in the record -- which is how it came to
@@ -10358,7 +10592,12 @@ class HostM2f1ResourceMetadata(unittest.TestCase):
     #: -- after the escape restriction arrived late and twenty-three bytes
     #: were recovered rather than the request reopened.
     BANK05_CEILING = 5950
-    BTRES_CEILING = 4200
+    #: **4,226, RAISED BY HEADQUARTERS ON BPI-002's MEASURED REQUEST.** The
+    #: presentation family tables -- `bt_abil_family`, the shape/frame/cell
+    #: triple, the fixed-width cell layouts, the element palette map and the
+    #: four-byte flip table. All of it is DERIVED from metadata the content
+    #: already authors, so no ability record moved to pay for it.
+    BTRES_CEILING = 4226
 
     @classmethod
     def setUpClass(cls):

@@ -2508,42 +2508,89 @@ BT_FX_FAMILIES = 10
 #: 24 and the Resonance marks' peak -- work package A measured 40 free and 6
 #: of 8 per scanline.
 BT_FX_CELLS_MAX = 4
-#: (first tile, frames, cells a frame, cell offsets from the target anchor).
-#: The offsets are what give each family its SHAPE: a slash sweeps across the
+#: (shape, frames, cells a frame, cell offsets from the target anchor).
+#: The offsets are what give each family its SHAPE: a slash crosses the
 #: creature, a burst blooms from its centre, a restorative rises from beneath.
-#: **TWO SHARED SHAPES, AND THE FAMILIES DIFFER BY LAYOUT RATHER THAN BY
-#: ARTWORK.** The sprite pattern table is 237 of its 256 tiles occupied --
-#: four character designs at 62/62/62/51 -- so there are NINETEEN spare tile
-#: indices and no fifth 1 KiB window to map, because MMC3's R2-R5 are exactly
-#: the 4 KiB table. A first draft gave each family its own frames and wanted
-#: 102 tiles: five times what exists.
 #:
-#: What makes a family recognisable is mostly FREE. The cell LAYOUT is table
-#: data in bank 6, not pixels: a slash that sweeps across a creature, a burst
-#: that blooms from its centre and a restorative that rises from beneath are
-#: three different animations drawn from the same two shapes, because the
-#: offsets differ and the frame count differs. Colour is free too -- the
-#: palette is a per-sprite attribute.
+#: **THREE SHARED SHAPES, AND THE FAMILIES DIFFER BY LAYOUT RATHER THAN BY
+#: ARTWORK.** The sprite pattern table has ELEVEN spare tile indices -- forty
+#: poses at six tiles each is 240, plus two indicators and three Resonance
+#: sigils is 245 of 256 -- and there is no fifth 1 KiB window to map, because
+#: MMC3's R2-R5 are exactly the 4 KiB table. Work package A's assessment said
+#: nineteen and the budget check corrected it in one build. A first draft
+#: before that gave each family its own frames and wanted 102 tiles.
 #:
-#: So: a 4-frame SWEEP of 2 cells (8 tiles) and a 4-frame BLOOM of 2 cells
-#: (8 tiles), 16 of the 19 spare indices, with 3 left for authoring headroom.
-#: The bases here are relative to the sheet's own start; the compiler places
-#: it after the poses and the icons.
-FX_SWEEP, FX_BLOOM = 0, 8
+#: What makes a family recognisable is mostly FREE:
+#:
+#:   * the cell LAYOUT is table data in bank 6, not pixels;
+#:   * the FLIP is an OAM attribute bit DERIVED FROM THE CELL INDEX -- none,
+#:     horizontal, vertical, both -- so one quadrant tile draws a complete
+#:     radial burst and the layout costs no third byte per cell;
+#:   * the PALETTE is a per-sprite attribute, which is what carries the
+#:     element.
+#:
+#: **ALL THE CELLS OF A FRAME SHARE ONE TILE.** An earlier draft gave each cell
+#: its own tile, so the stride was `frame * cells` -- and a family drawing more
+#: cells than its shape's artwork provided read straight past the end of the
+#: shape into the next one. Sharing the tile makes the stride `frame` alone,
+#: which is both unrepresentable-wrong and cheaper in the runtime: three
+#: shapes of three frames is NINE tiles, two short of the eleven spare.
+#:
+#: Three frames is also better PACING than four rather than a compromise.
+#: `bt_timer` runs 48 frames, so three steps are sixteen frames each and the
+#: effect spans the whole action, where four eight-frame steps ended two
+#: thirds of the way through.
+FX_SHAPES = ("sweep", "bloom", "spark")
+FX_SHAPE_FRAMES = 3
 BT_FX_TABLE = {
-    BT_FX_PHYSICAL:    (FX_SWEEP, 4, 2, [(0, -4), (8, -4)]),
-    BT_FX_SKILL:       (FX_SWEEP, 4, 3, [(-4, -8), (4, 0), (12, 8)]),
-    BT_FX_MAGIC:       (FX_BLOOM, 4, 4, [(0, -8), (8, -8), (0, 0), (8, 0)]),
-    BT_FX_MAGIC_GROUP: (FX_BLOOM, 4, 4, [(-8, -8), (8, -8), (-8, 8), (8, 8)]),
-    BT_FX_HEAL:        (FX_BLOOM, 4, 2, [(0, 0), (8, -8)]),
-    BT_FX_STATUS:      (FX_BLOOM, 4, 2, [(0, -8), (8, 0)]),
-    BT_FX_REVIVE:      (FX_BLOOM, 4, 3, [(0, -8), (8, -8), (4, 0)]),
-    BT_FX_DEFEND:      (FX_SWEEP, 2, 2, [(0, 0), (8, 0)]),
-    BT_FX_ITEM:        (FX_BLOOM, 2, 1, [(0, -8)]),
-    BT_FX_REACTION:    (FX_BLOOM, 4, 4, [(-4, -4), (12, -4), (-4, 12), (12, 12)]),
+    BT_FX_PHYSICAL:    ("sweep", 3, 2, [(0, -4), (8, -4)]),
+    BT_FX_SKILL:       ("sweep", 3, 3, [(-4, -8), (4, 0), (12, 8)]),
+    BT_FX_MAGIC:       ("bloom", 3, 4, [(0, -8), (8, -8), (0, 0), (8, 0)]),
+    BT_FX_MAGIC_GROUP: ("bloom", 3, 4, [(-8, -8), (8, -8), (-8, 8), (8, 8)]),
+    BT_FX_HEAL:        ("bloom", 3, 2, [(0, 0), (8, 0)]),
+    BT_FX_STATUS:      ("bloom", 3, 2, [(0, -8), (8, 0)]),
+    BT_FX_REVIVE:      ("bloom", 3, 3, [(0, -8), (8, -8), (4, 0)]),
+    BT_FX_DEFEND:      ("sweep", 2, 2, [(0, 0), (8, 0)]),
+    BT_FX_ITEM:        ("bloom", 2, 1, [(0, -8)]),
+    # **THE REACTION SHARES BT_FX_MAGIC'S LAYOUT, AND THAT IS WHAT MAKES
+    # THE CHEVRONS MEET.** They were at the corners of a 24x24 box first,
+    # which is where a converging effect reads as four scratches
+    # converging on NOTHING -- the third frame's flash appeared twice,
+    # eight pixels apart. Four quadrant cells of a 16x16 box have their
+    # inner corners adjacent, so the convergence point is the target.
+    # What distinguishes it from BT_FX_MAGIC is the SHAPE, which is the
+    # distinction work package D asks for.
+    BT_FX_REACTION:    ("spark", 3, 4, [(0, -8), (8, -8), (0, 0), (8, 0)]),
 }
-#: The sheet the two shapes need, in tiles.
-BT_FX_SHEET_TILES = 16
+#: The sheet the three shapes need, in tiles.
+BT_FX_SHEET_TILES = len(FX_SHAPES) * FX_SHAPE_FRAMES
+#: The family names, derived from the module's own constants so the emitted
+#: `BT_FX_*` list cannot drift from the table it describes.
+_FX_FAMILY_NAMES = {
+    "BT_FX_PHYSICAL": BT_FX_PHYSICAL, "BT_FX_SKILL": BT_FX_SKILL,
+    "BT_FX_MAGIC": BT_FX_MAGIC, "BT_FX_MAGIC_GROUP": BT_FX_MAGIC_GROUP,
+    "BT_FX_HEAL": BT_FX_HEAL, "BT_FX_STATUS": BT_FX_STATUS,
+    "BT_FX_REVIVE": BT_FX_REVIVE, "BT_FX_DEFEND": BT_FX_DEFEND,
+    "BT_FX_ITEM": BT_FX_ITEM, "BT_FX_REACTION": BT_FX_REACTION,
+}
+assert sorted(_FX_FAMILY_NAMES.values()) == list(range(BT_FX_FAMILIES))
+#: ---- BPI05: the element an effect is drawn in, as a SPRITE PALETTE --------
+#: Every sprite palette is `0F <body> 27 0F`, so colour 1 is the only entry
+#: that differs between them: $11 blue, $15 red, $1A green, $18 olive. A shape
+#: whose mass is colour 1 is therefore recoloured by its palette at no artwork
+#: cost, which is the whole of BPI05's elemental distinction -- fire red, ice
+#: blue, dark olive, and everything without an element the neutral green that
+#: also reads as restorative.
+#:
+#: **THIS IS A SELECTION AMONG THE FOUR PALETTES THAT ALREADY EXIST AND NOT A
+#: PALETTE ALLOCATION.** Each one belongs to a character sheet and none of them
+#: moves; what changes is which of the four an effect sprite indexes.
+#: Indexed by the authored element, so it is eight bytes whatever the content
+#: authors, and `none` at index 0 is what an ability-less ATTACK resolves to.
+FX_ELEM_PALETTE = {
+    "none": 2, "fire": 1, "ice": 0, "bolt": 3,
+    "wind": 2, "earth": 3, "light": 2, "dark": 3,
+}
 
 BT_CHR_BG_UNIT = 14
 #: Background banks beyond the first, AFTER the sprite region at units 16-19.
@@ -3601,6 +3648,7 @@ def _validate_mark_placement(b: dict, root: pathlib.Path) -> dict:
     # own 24 rows; `validate_battle`'s stagger check is what keeps that from
     # becoming four.
     peak, at, worst_form = 0, None, None
+    fx_peak, fx_at, fx_form, fx_fam = 0, None, None, None
     for i, this in enumerate(per_form):
         rows = [0] * 262
         for slot, y in enumerate(b["party_y"]):
@@ -3615,6 +3663,32 @@ def _validate_mark_placement(b: dict, root: pathlib.Path) -> dict:
                 rows[sl] += 1
             for sl in range(cy + 1, cy + 9):        # the selection cursor
                 rows[sl] += 1
+        # ---- BPI-002: THE ACTION EFFECT IS SPRITES TOO ------------------
+        # **AND IT LANDS ON THE SIGIL'S OWN ANCHOR**, because the effect
+        # player calls the same `bt_mark_pos_any`. So the bound is computed
+        # over every (formation, target, family) combination the content can
+        # reach, not over a representative one: one effect is on screen at a
+        # time, so the worst family at the worst anchor is added to the
+        # already-worst mark configuration.
+        #
+        # This is deliberately PESSIMISTIC. VP13 suppresses the struck
+        # combatant's own sigil while its action plays, so "every combatant
+        # marked AND an effect drawn on one of them" is a state the runtime
+        # cannot actually reach -- which is the right direction for a bound
+        # that must hold at build time against content nobody has played yet.
+        for _lab, _ax, ay in sig:
+            for fam, (_shape, _nf, ncells, cells) in BT_FX_TABLE.items():
+                add = [0] * 262
+                for dx, dy in cells[:ncells]:
+                    for sl in range(ay + dy + 1, ay + dy + 9):
+                        if 0 <= sl < 262:
+                            add[sl] += 1
+                combined = [r + a for r, a in zip(rows, add)]
+                hi = max(combined)
+                if hi > fx_peak:
+                    fx_peak, fx_at = hi, combined.index(hi)
+                    fx_form = b["formations"][i]["name"]
+                    fx_fam = fam
         hi = max(rows)
         if hi > peak:
             peak, at, worst_form = hi, rows.index(hi), b["formations"][i]["name"]
@@ -3624,7 +3698,60 @@ def _validate_mark_placement(b: dict, root: pathlib.Path) -> dict:
             f"{peak} sprites on scanline {at} and the hardware shows EIGHT. "
             f"Marks are sprites; the party already contributes two per "
             f"scanline and each sigil adds one")
-    return {"peak": peak, "at": at, "formation": worst_form}
+    if fx_peak > 8:
+        raise AssetError(
+            f"{where}: with every combatant marked AND presentation family "
+            f"{fx_fam}'s effect drawn, {fx_form} would place {fx_peak} "
+            f"sprites on scanline {fx_at} and the hardware shows EIGHT. "
+            f"BPI-002's action effect adds one sprite per cell it draws on "
+            f"that line, on the sigil's own anchor")
+    # **TWO FIGURES, NOT ONE, BECAUSE THEY ARE TWO CLAIMS.** `peak` is 026-B's
+    # marks-only bound and `EmulatedResonanceOccupancy` confirms it
+    # independently on the real PPU; `fx_peak` is BPI-002's bound with an
+    # action effect composed on top of it, which no runtime oracle has
+    # confirmed because VP13 makes the state unreachable. Collapsing them into
+    # one number would quietly retire the measured confirmation.
+    return {"peak": peak, "at": at, "formation": worst_form,
+            "fx_peak": fx_peak, "fx_at": fx_at, "fx_formation": fx_form,
+            "fx_family": fx_fam}
+
+
+def fx_shape_frame_names() -> list:
+    """The effect sheet's icon names, in the order the tile indices must take.
+
+    ONE DEFINITION, because three places need it: the authoring check below,
+    the tile-base resolution in `emit_battle_inc`, and the host test that
+    asserts the sheet still carries them. A second copy is the shape this
+    project has paid for six times.
+    """
+    return [f"fx_{shape}_{frame}"
+            for shape in FX_SHAPES for frame in range(FX_SHAPE_FRAMES)]
+
+
+def _validate_fx_icons(icons: dict, path: pathlib.Path) -> None:
+    """Refuse an effect sheet whose frames are missing or out of order.
+
+    **THE RUNTIME COMPUTES `shape_base + frame` AND CANNOT CHECK EITHER.** A
+    missing frame would shift every later tile index by one and a reordered one
+    would animate backwards -- both of which assemble cleanly, render
+    plausible artwork, and are invisible to every oracle that reads state. So
+    the order is a BUILD error, the same way `BT_TILE_*` names an index rather
+    than a tile and a renamed battlefield tile fails the build.
+    """
+    want = fx_shape_frame_names()
+    missing = [n for n in want if n not in icons]
+    if missing:
+        raise AssetError(
+            f"{path}: no effect artwork for {', '.join(missing)}. BPI-002's "
+            f"presentation families index {len(FX_SHAPES)} shapes of "
+            f"{FX_SHAPE_FRAMES} frames and the runtime computes "
+            f"`shape_base + frame`, so every frame must exist")
+    order = [n for n in icons if n in set(want)]
+    if order != want:
+        raise AssetError(
+            f"{path}: the effect frames are authored as {order} and the "
+            f"runtime needs {want} -- a frame out of order animates backwards "
+            f"and renders perfectly plausible artwork while doing it")
 
 
 def _resonance_icons(b: dict, icons: dict, root: pathlib.Path) -> dict:
@@ -3720,6 +3847,7 @@ def validate_battle(b: dict, root: pathlib.Path) -> dict:
                 f"the same order, because BT_POSE_* names an INDEX.")
         per_char.append(frames)
     icons = parse_icon_sheet(root / b["icon_sheet"])
+    _validate_fx_icons(icons, root / b["icon_sheet"])
     icons = _resonance_icons(b, icons, root)
     b["_tiles"] = tiles
     b["_chars"] = per_char
@@ -4382,7 +4510,13 @@ def emit_battle_inc(b: dict) -> str:
         # says nothing about which file it belongs in.
         f"BT_FX_FAMILIES        = {BT_FX_FAMILIES}",
         f"BT_FX_CELLS_MAX       = {BT_FX_CELLS_MAX}",
-        f"BT_FX_PALETTE         = 3",
+        f"BT_FX_SHEET_TILES     = {BT_FX_SHEET_TILES}",
+        # Every family by NAME. Only `BT_FX_REACTION` has a runtime consumer,
+        # but a constant costs no bytes and a test that spelled "family 2 is
+        # single-target magic" in Python would be a second definition of the
+        # table -- the shape this project has paid for six times.
+        *(f"BT_FX_{n[6:]:<16} = {v}"
+          for n, v in sorted(_FX_FAMILY_NAMES.items(), key=lambda kv: kv[1])),
         f"AB_MAX_TARGETS        = {AB_MAX_TARGETS}",
         f"AB_PER_CHARACTER      = {AB_PER_CHARACTER}",
         "; Six label characters and a NUL. The submenu multiplies by it.",
@@ -4850,22 +4984,63 @@ def emit_battle_inc(b: dict) -> str:
         L.append(".global bt_abil_family")
         L.append("bt_abil_family:")
         L.append("        .byte " + ", ".join(str(f) for f in fam))
+        # **THE SHAPE BASES ARE RESOLVED FROM THE ICON INDICES, NOT RESTATED.**
+        # `base + i` is the one place a sprite tile index is computed, and the
+        # effect frames are icons like every other indicator, so the family
+        # table reads its bases out of the same enumeration. Writing them as
+        # literals would be a second copy of the sheet's layout -- and it would
+        # be a copy that is right until somebody adds an indicator.
+        icon_index = {n: base + i for i, n in enumerate(icons)}
+        shape_base = {s: icon_index[f"fx_{s}_0"] for s in FX_SHAPES}
         L.append(".global bt_fx_tile, bt_fx_frames, bt_fx_cells, bt_fx_layout")
-        for name, col in (("bt_fx_tile", 0), ("bt_fx_frames", 1),
-                          ("bt_fx_cells", 2)):
+        L.append(".global bt_fx_elem_pal, bt_fx_flip")
+        # **THE FLIP IS THE CELL INDEX, TABULATED.** cell << 6 is six `asl` in
+        # bank 4 and four bytes of bank 6 here, and bank 4 is the bank with a
+        # ratified ceiling. The four values are the OAM attribute's flip bits:
+        # none, horizontal, vertical, both -- which is what lets one quadrant
+        # tile draw a complete radial burst.
+        L.append("bt_fx_flip:")
+        L.append("        .byte $00, $40, $80, $C0")
+        L.append("bt_fx_tile:")
+        L.append("        .byte " + ", ".join(
+            str(shape_base[BT_FX_TABLE[f][0]]) for f in range(BT_FX_FAMILIES)))
+        for name, col in (("bt_fx_frames", 1), ("bt_fx_cells", 2)):
             L.append(name + ":")
             L.append("        .byte " + ", ".join(
                 str(BT_FX_TABLE[f][col]) for f in range(BT_FX_FAMILIES)))
-        # Fixed-width rows, four cells of two bytes, so the runtime indexes
-        # with a shift instead of a multiply.
-        L.append("bt_fx_layout:")
+        # BPI05: the element's palette, indexed by the authored element. Eight
+        # bytes whatever the content authors, and element 0 -- `none` -- is
+        # what an ability-less ATTACK resolves to.
+        L.append("bt_fx_elem_pal:")
+        L.append("        .byte " + ", ".join(
+            str(FX_ELEM_PALETTE[e]) for e in b.get("elements", ["none"])))
+        # ---- THE LAYOUTS ARE PACKED AND THE OFFSETS ARE TABULATED ----------
+        # **FIXED-WIDTH ROWS COST MORE THAN THE OFFSET TABLE THAT REPLACES
+        # THEM, AND THEY COST BANK 4 A BYTE TOO.** Four cells of two bytes for
+        # ten families is 80, of which the families actually use 27 cells: 26
+        # bytes of padding for families that draw one, two or three. Packing
+        # them and emitting a ten-byte offset table is 54 + 10 = 64, SIXTEEN
+        # fewer -- and the runtime reads `bt_fx_off, y` in three bytes where
+        # the shift it replaces was four.
+        #
+        # That recovery is what kept BPI-002 inside its authorised ceilings
+        # rather than reopening the request: the first build measured bank 6
+        # at 4,238 against the 4,226 authorised, which is exactly the twelve
+        # bytes the element-palette and flip tables added.
+        flat, offsets = [], []
         for f in range(BT_FX_FAMILIES):
-            cells = BT_FX_TABLE[f][3]
-            flat = []
-            for i in range(BT_FX_CELLS_MAX):
-                dx, dy = cells[i] if i < len(cells) else (0, 0)
+            offsets.append(len(flat))
+            for dx, dy in BT_FX_TABLE[f][3]:
                 flat += [dx & 0xFF, dy & 0xFF]
-            L.append("        .byte " + ", ".join(str(v) for v in flat))
+        if len(flat) > 255:
+            raise AssetError(
+                f"the effect cell layouts pack to {len(flat)} bytes and the "
+                f"runtime indexes them with an 8-bit X")
+        L.append(".global bt_fx_off")
+        L.append("bt_fx_off:")
+        L.append("        .byte " + ", ".join(str(v) for v in offsets))
+        L.append("bt_fx_layout:")
+        L.append("        .byte " + ", ".join(str(v) for v in flat))
         L.append(".global bt_death_perm")
         L.append("bt_death_perm:")
         L.append("        .byte 0, 2, 1, 3")

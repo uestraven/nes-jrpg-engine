@@ -1553,6 +1553,91 @@ def submenu_row_matching(char_id, predicate):
     return None
 
 
+def battle_effect_tiles():
+    """-> {shape name: [tile index per frame]}, READ FROM THE GENERATED SOURCE.
+
+    **BPI-002.** `BT_TILE_IND_CURSOR` and `BT_TILE_IND_MARK` above are spelled
+    as literals and have been since 020-E, which is survivable because they are
+    the FIRST two icons and nothing can shift them. The effect frames are not:
+    they sit after the indicators and before the Resonance sigils, so any new
+    indicator moves all nine. Reading them is the difference between a test
+    that fails when the sheet changes and one that quietly watches the wrong
+    tiles.
+    """
+    import re as _re
+    text = (REPO / "build" / "generated" / "world_battle.inc").read_text()
+    found = {}
+    for m in _re.finditer(r"^BT_TILE_FX_([A-Z]+)_(\d+)\s*=\s*(\d+)\s*$",
+                          text, _re.M):
+        found.setdefault(m.group(1).lower(), {})[int(m.group(2))] = \
+            int(m.group(3))
+    assert found, "the generated include names no effect frames"
+    return {shape: [frames[i] for i in sorted(frames)]
+            for shape, frames in found.items()}
+
+
+def battle_effect_sprites(session, tiles=None):
+    """-> the LIVE OAM entries drawing an effect frame, as `live_sprites` dicts.
+
+    Filtered on `live_sprites` rather than on raw OAM so a parked entry at
+    y >= $EF is not counted: `ms_init` parks every slot and an effect that has
+    finished leaves its tile index behind in a parked slot.
+    """
+    if tiles is None:
+        tiles = battle_effect_tiles()
+    want = {t for frames in tiles.values() for t in frames}
+    return [s for s in session.live_sprites() if s["tile"] in want]
+
+
+def battle_effect_families():
+    """-> {family name without the BT_FX_ prefix: index}, from the generated
+    constants. A test that spelled "family 2 is single-target magic" would be
+    a second definition of `BT_FX_TABLE`."""
+    import re as _re
+    text = (REPO / "build" / "generated" / "world_battle.inc").read_text()
+    skip = {"FAMILIES", "CELLS_MAX", "SHEET_TILES"}
+    out = {m.group(1): int(m.group(2))
+           for m in _re.finditer(r"^BT_FX_([A-Z_]+)\s*=\s*(\d+)\s*$",
+                                 text, _re.M)
+           if m.group(1) not in skip}
+    assert out, "the generated include names no presentation families"
+    return out
+
+
+def battle_effect_palettes():
+    """-> the sprite palette per ELEMENT index, read from `bt_fx_elem_pal`.
+
+    BPI05's elemental distinction lives in this table and nowhere else, so an
+    oracle that checked a literal would be checking its own copy.
+    """
+    text = (REPO / "build" / "generated"
+            / "world_battle_data.inc").read_text()
+    row = text.split("bt_fx_elem_pal:")[1].split("\n")[1]
+    return [int(v) for v in row.split(".byte")[1].split(",")]
+
+
+def battle_effect_layout(family):
+    """-> [(dx, dy), ...] for one family, from the PACKED layout and its
+    offset table. `dx`/`dy` are signed; the tables hold them as bytes."""
+    text = (REPO / "build" / "generated"
+            / "world_battle_data.inc").read_text()
+
+    def table(name):
+        row = text.split(name + ":")[1].split("\n")[1]
+        return [int(v) for v in row.split(".byte")[1].split(",")]
+
+    off = table("bt_fx_off")
+    flat = table("bt_fx_layout")
+    cells = table("bt_fx_cells")[family]
+    base = off[family]
+    pairs = []
+    for i in range(cells):
+        dx, dy = flat[base + i * 2], flat[base + i * 2 + 1]
+        pairs.append((dx - 256 if dx > 127 else dx,
+                      dy - 256 if dy > 127 else dy))
+    return pairs
+
+
 def battle_scene_tables(gen=None):
     """024-E-R2 §B: everything the enemy animation's oracle needs.
 

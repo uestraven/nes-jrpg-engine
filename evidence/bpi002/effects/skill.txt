@@ -1,0 +1,34 @@
+# skill -- a multi-hit skill via ability 8, element 0, by character 0
+
+{
+  "frames": 112,
+  "frames_with_an_effect": 47,
+  "max_cells": 3,
+  "shapes": [
+    "sweep"
+  ],
+  "frames_shown": [
+    0,
+    1,
+    2
+  ],
+  "palettes": [
+    2
+  ],
+  "flips": [
+    0,
+    64,
+    128
+  ],
+  "spr_peak_while_up": 3,
+  "frames_after_playback": 1
+}
+
+frame phase timer cells shape frames pal flip peak
+    1     4     0     0      -      -   -            -    3@60
+   12     5    48     0      -      -   -            -    3@60
+   13     5    47     3  sweep      0   2 0x0,0x40,0x80    3@44
+   28     5    31     3  sweep      1   2 0x0,0x40,0x80    3@44
+   44     5    15     3  sweep      2   2 0x0,0x40,0x80    3@44
+   59     2    48     3  sweep      2   2 0x0,0x40,0x80    3@44
+   60     2    47     0      -      -   -            -    2@32

@@ -4555,16 +4555,12 @@ no_cursor:
         ; the party and the enemies in one system, so up to eight marks can
         ; stand at once. `cb_mark` is the per-combatant state M2-F.1 reserved
         ; for exactly this, and the walk below is what reads it.
-        ; ---- BPI-002 FEASIBILITY HOOK. ABSENT FROM PRODUCTION ----
-        ; `make fx-feasibility` defines BPI002_FEASIBILITY and links
-        ; src/world/battle_fx.s; every other build assembles this to nothing
-        ; and never links the module. `::` on the symbol -- a bare `.ifdef`
-        ; inside a `.proc` resolves in the current scope and would silently
-        ; never fire, which bit water.s, renderer.s and three demo hooks.
-        .ifdef ::BPI002_FEASIBILITY
-        .import bt_fx_tick
+        ; ---- BPI-002: THE ACTION EFFECT, BEFORE THE MARKS ----
+        ; The order matters and is cheap to get wrong: an effect drawn AFTER
+        ; the sigils would be given lower OAM priority than them and a four-cell
+        ; burst would sit under a mark it is meant to consume. Earlier in the
+        ; buffer is in front.
         jsr bt_fx_tick
-        .endif
         jmp bt_draw_marks       ; tail call, so this costs no `rts`
 .endproc
 
@@ -4674,6 +4670,24 @@ own_mark:
         beq next
 have_element:
         tay
+        ; ---- BPI12: THE ELEMENT IS THE COLOUR, AS WELL AS THE SHAPE ----
+        ; The three sigils used to be drawn in colour 2, which is $27 in all
+        ; four sprite palettes, so they read as the same orange whichever
+        ; palette they were given and only their silhouettes distinguished
+        ; them. Their mass is colour 1 now -- the one entry that differs
+        ; between the palettes -- so selecting the element's palette makes
+        ; fire red, ice blue and dark olive at ZERO new artwork, no new CHR
+        ; and no palette allocation: all four already exist and none moves.
+        ;
+        ; `bt_fx_elem_pal` is the SAME eight-byte table the effect player
+        ; reads. A second copy is the shape this project has paid for six
+        ; times, and this is the one place a wrong answer would be a mark of
+        ; the wrong element rather than a crash.
+        ;
+        ; It is stashed in tmp5 because `bt_mark_pos_any` clobbers tmp0-tmp4
+        ; and Y with it.
+        lda bt_fx_elem_pal, y
+        sta tmp5
         lda bt_mark_tile, y
         beq next
         sta cnt1                ; the sigil tile, across the position helper
@@ -4681,7 +4695,7 @@ have_element:
         jsr bt_mark_pos_any     ; -> tmp0/tmp1
         lda cnt1
         sta tmp2
-        lda #BT_ICON_PALETTE
+        lda tmp5
         sta tmp3
         jsr ms_draw_8x8
         ldy cnt0

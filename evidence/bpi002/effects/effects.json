@@ -1,0 +1,1176 @@
+{
+  "physical": {
+    "note": "an ordinary ATTACK, no ability",
+    "summary": {
+      "frames": 112,
+      "frames_with_an_effect": 47,
+      "max_cells": 2,
+      "shapes": [
+        "sweep"
+      ],
+      "frames_shown": [
+        0,
+        1,
+        2
+      ],
+      "palettes": [
+        2
+      ],
+      "flips": [
+        0,
+        64
+      ],
+      "spr_peak_while_up": 4,
+      "frames_after_playback": 1
+    },
+    "changes": [
+      {
+        "phase": 4,
+        "timer": 0,
+        "stage": 3,
+        "react": 255,
+        "cells": 0,
+        "shapes": [],
+        "frames": [],
+        "palettes": [],
+        "flips": [],
+        "at": [],
+        "spr_peak": 3,
+        "spr_at": 60,
+        "frame": 1
+      },
+      {
+        "phase": 5,
+        "timer": 48,
+        "stage": 7,
+        "react": 255,
+        "cells": 0,
+        "shapes": [],
+        "frames": [],
+        "palettes": [],
+        "flips": [],
+        "at": [],
+        "spr_peak": 3,
+        "spr_at": 60,
+        "frame": 4
+      },
+      {
+        "phase": 5,
+        "timer": 47,
+        "stage": 7,
+        "react": 255,
+        "cells": 2,
+        "shapes": [
+          "sweep"
+        ],
+        "frames": [
+          0
+        ],
+        "palettes": [
+          2
+        ],
+        "flips": [
+          0,
+          64
+        ],
+        "at": [
+          [
+            80,
+            48
+          ],
+          [
+            88,
+            48
+          ]
+        ],
+        "spr_peak": 4,
+        "spr_at": 48,
+        "frame": 5
+      },
+      {
+        "phase": 5,
+        "timer": 31,
+        "stage": 7,
+        "react": 255,
+        "cells": 2,
+        "shapes": [
+          "sweep"
+        ],
+        "frames": [
+          1
+        ],
+        "palettes": [
+          2
+        ],
+        "flips": [
+          0,
+          64
+        ],
+        "at": [
+          [
+            80,
+            48
+          ],
+          [
+            88,
+            48
+          ]
+        ],
+        "spr_peak": 4,
+        "spr_at": 48,
+        "frame": 20
+      },
+      {
+        "phase": 5,
+        "timer": 15,
+        "stage": 7,
+        "react": 255,
+        "cells": 2,
+        "shapes": [
+          "sweep"
+        ],
+        "frames": [
+          2
+        ],
+        "palettes": [
+          2
+        ],
+        "flips": [
+          0,
+          64
+        ],
+        "at": [
+          [
+            80,
+            48
+          ],
+          [
+            88,
+            48
+          ]
+        ],
+        "spr_peak": 4,
+        "spr_at": 48,
+        "frame": 36
+      },
+      {
+        "phase": 2,
+        "timer": 48,
+        "stage": 7,
+        "react": 255,
+        "cells": 2,
+        "shapes": [
+          "sweep"
+        ],
+        "frames": [
+          2
+        ],
+        "palettes": [
+          2
+        ],
+        "flips": [
+          0,
+          64
+        ],
+        "at": [
+          [
+            80,
+            48
+          ],
+          [
+            88,
+            48
+          ]
+        ],
+        "spr_peak": 4,
+        "spr_at": 48,
+        "frame": 51
+      },
+      {
+        "phase": 2,
+        "timer": 47,
+        "stage": 7,
+        "react": 255,
+        "cells": 0,
+        "shapes": [],
+        "frames": [],
+        "palettes": [],
+        "flips": [],
+        "at": [],
+        "spr_peak": 2,
+        "spr_at": 32,
+        "frame": 52
+      }
+    ]
+  },
+  "magic": {
+    "note": "a single-target magic via ability 0, element 1, by character 3",
+    "summary": {
+      "frames": 112,
+      "frames_with_an_effect": 47,
+      "max_cells": 4,
+      "shapes": [
+        "bloom"
+      ],
+      "frames_shown": [
+        0,
+        1,
+        2
+      ],
+      "palettes": [
+        1
+      ],
+      "flips": [
+        0,
+        64,
+        128,
+        192
+      ],
+      "spr_peak_while_up": 4,
+      "frames_after_playback": 1
+    },
+    "changes": [
+      {
+        "phase": 4,
+        "timer": 0,
+        "stage": 3,
+        "react": 255,
+        "cells": 0,
+        "shapes": [],
+        "frames": [],
+        "palettes": [],
+        "flips": [],
+        "at": [],
+        "spr_peak": 3,
+        "spr_at": 60,
+        "frame": 1
+      },
+      {
+        "phase": 5,
+        "timer": 48,
+        "stage": 7,
+        "react": 255,
+        "cells": 0,
+        "shapes": [],
+        "frames": [],
+        "palettes": [],
+        "flips": [],
+        "at": [],
+        "spr_peak": 3,
+        "spr_at": 60,
+        "frame": 4
+      },
+      {
+        "phase": 5,
+        "timer": 47,
+        "stage": 7,
+        "react": 255,
+        "cells": 4,
+        "shapes": [
+          "bloom"
+        ],
+        "frames": [
+          0
+        ],
+        "palettes": [
+          1
+        ],
+        "flips": [
+          0,
+          64,
+          128,
+          192
+        ],
+        "at": [
+          [
+            80,
+            44
+          ],
+          [
+            80,
+            52
+          ],
+          [
+            88,
+            44
+          ],
+          [
+            88,
+            52
+          ]
+        ],
+        "spr_peak": 4,
+        "spr_at": 44,
+        "frame": 5
+      },
+      {
+        "phase": 5,
+        "timer": 31,
+        "stage": 7,
+        "react": 255,
+        "cells": 4,
+        "shapes": [
+          "bloom"
+        ],
+        "frames": [
+          1
+        ],
+        "palettes": [
+          1
+        ],
+        "flips": [
+          0,
+          64,
+          128,
+          192
+        ],
+        "at": [
+          [
+            80,
+            44
+          ],
+          [
+            80,
+            52
+          ],
+          [
+            88,
+            44
+          ],
+          [
+            88,
+            52
+          ]
+        ],
+        "spr_peak": 4,
+        "spr_at": 44,
+        "frame": 20
+      },
+      {
+        "phase": 5,
+        "timer": 15,
+        "stage": 7,
+        "react": 255,
+        "cells": 4,
+        "shapes": [
+          "bloom"
+        ],
+        "frames": [
+          2
+        ],
+        "palettes": [
+          1
+        ],
+        "flips": [
+          0,
+          64,
+          128,
+          192
+        ],
+        "at": [
+          [
+            80,
+            44
+          ],
+          [
+            80,
+            52
+          ],
+          [
+            88,
+            44
+          ],
+          [
+            88,
+            52
+          ]
+        ],
+        "spr_peak": 4,
+        "spr_at": 44,
+        "frame": 36
+      },
+      {
+        "phase": 2,
+        "timer": 48,
+        "stage": 7,
+        "react": 255,
+        "cells": 4,
+        "shapes": [
+          "bloom"
+        ],
+        "frames": [
+          2
+        ],
+        "palettes": [
+          1
+        ],
+        "flips": [
+          0,
+          64,
+          128,
+          192
+        ],
+        "at": [
+          [
+            80,
+            44
+          ],
+          [
+            80,
+            52
+          ],
+          [
+            88,
+            44
+          ],
+          [
+            88,
+            52
+          ]
+        ],
+        "spr_peak": 4,
+        "spr_at": 44,
+        "frame": 51
+      },
+      {
+        "phase": 2,
+        "timer": 47,
+        "stage": 7,
+        "react": 255,
+        "cells": 0,
+        "shapes": [],
+        "frames": [],
+        "palettes": [],
+        "flips": [],
+        "at": [],
+        "spr_peak": 2,
+        "spr_at": 32,
+        "frame": 52
+      }
+    ]
+  },
+  "magic_group": {
+    "note": "a group magic via ability 1, element 1, by character 3",
+    "summary": {
+      "frames": 112,
+      "frames_with_an_effect": 47,
+      "max_cells": 4,
+      "shapes": [
+        "bloom"
+      ],
+      "frames_shown": [
+        0,
+        1,
+        2
+      ],
+      "palettes": [
+        1
+      ],
+      "flips": [
+        0,
+        64,
+        128,
+        192
+      ],
+      "spr_peak_while_up": 4,
+      "frames_after_playback": 1
+    },
+    "changes": [
+      {
+        "phase": 4,
+        "timer": 0,
+        "stage": 3,
+        "react": 255,
+        "cells": 0,
+        "shapes": [],
+        "frames": [],
+        "palettes": [],
+        "flips": [],
+        "at": [],
+        "spr_peak": 3,
+        "spr_at": 60,
+        "frame": 1
+      },
+      {
+        "phase": 5,
+        "timer": 48,
+        "stage": 7,
+        "react": 255,
+        "cells": 0,
+        "shapes": [],
+        "frames": [],
+        "palettes": [],
+        "flips": [],
+        "at": [],
+        "spr_peak": 3,
+        "spr_at": 60,
+        "frame": 4
+      },
+      {
+        "phase": 5,
+        "timer": 47,
+        "stage": 7,
+        "react": 255,
+        "cells": 4,
+        "shapes": [
+          "bloom"
+        ],
+        "frames": [
+          0
+        ],
+        "palettes": [
+          1
+        ],
+        "flips": [
+          0,
+          64,
+          128,
+          192
+        ],
+        "at": [
+          [
+            72,
+            44
+          ],
+          [
+            72,
+            60
+          ],
+          [
+            88,
+            44
+          ],
+          [
+            88,
+            60
+          ]
+        ],
+        "spr_peak": 4,
+        "spr_at": 44,
+        "frame": 5
+      },
+      {
+        "phase": 5,
+        "timer": 31,
+        "stage": 7,
+        "react": 255,
+        "cells": 4,
+        "shapes": [
+          "bloom"
+        ],
+        "frames": [
+          1
+        ],
+        "palettes": [
+          1
+        ],
+        "flips": [
+          0,
+          64,
+          128,
+          192
+        ],
+        "at": [
+          [
+            72,
+            44
+          ],
+          [
+            72,
+            60
+          ],
+          [
+            88,
+            44
+          ],
+          [
+            88,
+            60
+          ]
+        ],
+        "spr_peak": 4,
+        "spr_at": 44,
+        "frame": 20
+      },
+      {
+        "phase": 5,
+        "timer": 15,
+        "stage": 7,
+        "react": 255,
+        "cells": 4,
+        "shapes": [
+          "bloom"
+        ],
+        "frames": [
+          2
+        ],
+        "palettes": [
+          1
+        ],
+        "flips": [
+          0,
+          64,
+          128,
+          192
+        ],
+        "at": [
+          [
+            72,
+            44
+          ],
+          [
+            72,
+            60
+          ],
+          [
+            88,
+            44
+          ],
+          [
+            88,
+            60
+          ]
+        ],
+        "spr_peak": 4,
+        "spr_at": 44,
+        "frame": 36
+      },
+      {
+        "phase": 2,
+        "timer": 48,
+        "stage": 7,
+        "react": 255,
+        "cells": 4,
+        "shapes": [
+          "bloom"
+        ],
+        "frames": [
+          2
+        ],
+        "palettes": [
+          1
+        ],
+        "flips": [
+          0,
+          64,
+          128,
+          192
+        ],
+        "at": [
+          [
+            72,
+            44
+          ],
+          [
+            72,
+            60
+          ],
+          [
+            88,
+            44
+          ],
+          [
+            88,
+            60
+          ]
+        ],
+        "spr_peak": 4,
+        "spr_at": 44,
+        "frame": 51
+      },
+      {
+        "phase": 2,
+        "timer": 47,
+        "stage": 7,
+        "react": 255,
+        "cells": 0,
+        "shapes": [],
+        "frames": [],
+        "palettes": [],
+        "flips": [],
+        "at": [],
+        "spr_peak": 2,
+        "spr_at": 32,
+        "frame": 52
+      }
+    ]
+  },
+  "heal": {
+    "note": "a heal via ability 4, element 0, by character 3",
+    "summary": {
+      "frames": 112,
+      "frames_with_an_effect": 52,
+      "max_cells": 2,
+      "shapes": [
+        "bloom",
+        "sweep"
+      ],
+      "frames_shown": [
+        0,
+        1,
+        2
+      ],
+      "palettes": [
+        2
+      ],
+      "flips": [
+        0,
+        64
+      ],
+      "spr_peak_while_up": 4,
+      "frames_after_playback": 1
+    },
+    "changes": [
+      {
+        "phase": 4,
+        "timer": 0,
+        "stage": 3,
+        "react": 255,
+        "cells": 0,
+        "shapes": [],
+        "frames": [],
+        "palettes": [],
+        "flips": [],
+        "at": [],
+        "spr_peak": 3,
+        "spr_at": 40,
+        "frame": 1
+      },
+      {
+        "phase": 5,
+        "timer": 48,
+        "stage": 7,
+        "react": 255,
+        "cells": 0,
+        "shapes": [],
+        "frames": [],
+        "palettes": [],
+        "flips": [],
+        "at": [],
+        "spr_peak": 3,
+        "spr_at": 40,
+        "frame": 4
+      },
+      {
+        "phase": 5,
+        "timer": 47,
+        "stage": 7,
+        "react": 255,
+        "cells": 2,
+        "shapes": [
+          "bloom"
+        ],
+        "frames": [
+          0
+        ],
+        "palettes": [
+          2
+        ],
+        "flips": [
+          0,
+          64
+        ],
+        "at": [
+          [
+            168,
+            24
+          ],
+          [
+            176,
+            24
+          ]
+        ],
+        "spr_peak": 2,
+        "spr_at": 24,
+        "frame": 5
+      },
+      {
+        "phase": 5,
+        "timer": 31,
+        "stage": 7,
+        "react": 255,
+        "cells": 2,
+        "shapes": [
+          "bloom"
+        ],
+        "frames": [
+          1
+        ],
+        "palettes": [
+          2
+        ],
+        "flips": [
+          0,
+          64
+        ],
+        "at": [
+          [
+            168,
+            24
+          ],
+          [
+            176,
+            24
+          ]
+        ],
+        "spr_peak": 2,
+        "spr_at": 24,
+        "frame": 20
+      },
+      {
+        "phase": 5,
+        "timer": 15,
+        "stage": 7,
+        "react": 255,
+        "cells": 2,
+        "shapes": [
+          "bloom"
+        ],
+        "frames": [
+          2
+        ],
+        "palettes": [
+          2
+        ],
+        "flips": [
+          0,
+          64
+        ],
+        "at": [
+          [
+            168,
+            24
+          ],
+          [
+            176,
+            24
+          ]
+        ],
+        "spr_peak": 2,
+        "spr_at": 24,
+        "frame": 36
+      },
+      {
+        "phase": 2,
+        "timer": 48,
+        "stage": 7,
+        "react": 255,
+        "cells": 2,
+        "shapes": [
+          "bloom"
+        ],
+        "frames": [
+          2
+        ],
+        "palettes": [
+          2
+        ],
+        "flips": [
+          0,
+          64
+        ],
+        "at": [
+          [
+            168,
+            24
+          ],
+          [
+            176,
+            24
+          ]
+        ],
+        "spr_peak": 2,
+        "spr_at": 24,
+        "frame": 51
+      },
+      {
+        "phase": 2,
+        "timer": 47,
+        "stage": 7,
+        "react": 255,
+        "cells": 0,
+        "shapes": [],
+        "frames": [],
+        "palettes": [],
+        "flips": [],
+        "at": [],
+        "spr_peak": 2,
+        "spr_at": 32,
+        "frame": 52
+      },
+      {
+        "phase": 5,
+        "timer": 48,
+        "stage": 7,
+        "react": 255,
+        "cells": 0,
+        "shapes": [],
+        "frames": [],
+        "palettes": [],
+        "flips": [],
+        "at": [],
+        "spr_peak": 2,
+        "spr_at": 32,
+        "frame": 107
+      },
+      {
+        "phase": 5,
+        "timer": 47,
+        "stage": 7,
+        "react": 255,
+        "cells": 2,
+        "shapes": [
+          "sweep"
+        ],
+        "frames": [
+          0
+        ],
+        "palettes": [
+          2
+        ],
+        "flips": [
+          0,
+          64
+        ],
+        "at": [
+          [
+            168,
+            76
+          ],
+          [
+            176,
+            76
+          ]
+        ],
+        "spr_peak": 4,
+        "spr_at": 76,
+        "frame": 108
+      }
+    ]
+  },
+  "skill": {
+    "note": "a multi-hit skill via ability 8, element 0, by character 0",
+    "summary": {
+      "frames": 112,
+      "frames_with_an_effect": 47,
+      "max_cells": 3,
+      "shapes": [
+        "sweep"
+      ],
+      "frames_shown": [
+        0,
+        1,
+        2
+      ],
+      "palettes": [
+        2
+      ],
+      "flips": [
+        0,
+        64,
+        128
+      ],
+      "spr_peak_while_up": 3,
+      "frames_after_playback": 1
+    },
+    "changes": [
+      {
+        "phase": 4,
+        "timer": 0,
+        "stage": 3,
+        "react": 255,
+        "cells": 0,
+        "shapes": [],
+        "frames": [],
+        "palettes": [],
+        "flips": [],
+        "at": [],
+        "spr_peak": 3,
+        "spr_at": 60,
+        "frame": 1
+      },
+      {
+        "phase": 5,
+        "timer": 48,
+        "stage": 7,
+        "react": 255,
+        "cells": 0,
+        "shapes": [],
+        "frames": [],
+        "palettes": [],
+        "flips": [],
+        "at": [],
+        "spr_peak": 3,
+        "spr_at": 60,
+        "frame": 12
+      },
+      {
+        "phase": 5,
+        "timer": 47,
+        "stage": 7,
+        "react": 255,
+        "cells": 3,
+        "shapes": [
+          "sweep"
+        ],
+        "frames": [
+          0
+        ],
+        "palettes": [
+          2
+        ],
+        "flips": [
+          0,
+          64,
+          128
+        ],
+        "at": [
+          [
+            76,
+            44
+          ],
+          [
+            84,
+            52
+          ],
+          [
+            92,
+            60
+          ]
+        ],
+        "spr_peak": 3,
+        "spr_at": 44,
+        "frame": 13
+      },
+      {
+        "phase": 5,
+        "timer": 31,
+        "stage": 7,
+        "react": 255,
+        "cells": 3,
+        "shapes": [
+          "sweep"
+        ],
+        "frames": [
+          1
+        ],
+        "palettes": [
+          2
+        ],
+        "flips": [
+          0,
+          64,
+          128
+        ],
+        "at": [
+          [
+            76,
+            44
+          ],
+          [
+            84,
+            52
+          ],
+          [
+            92,
+            60
+          ]
+        ],
+        "spr_peak": 3,
+        "spr_at": 44,
+        "frame": 28
+      },
+      {
+        "phase": 5,
+        "timer": 15,
+        "stage": 7,
+        "react": 255,
+        "cells": 3,
+        "shapes": [
+          "sweep"
+        ],
+        "frames": [
+          2
+        ],
+        "palettes": [
+          2
+        ],
+        "flips": [
+          0,
+          64,
+          128
+        ],
+        "at": [
+          [
+            76,
+            44
+          ],
+          [
+            84,
+            52
+          ],
+          [
+            92,
+            60
+          ]
+        ],
+        "spr_peak": 3,
+        "spr_at": 44,
+        "frame": 44
+      },
+      {
+        "phase": 2,
+        "timer": 48,
+        "stage": 7,
+        "react": 255,
+        "cells": 3,
+        "shapes": [
+          "sweep"
+        ],
+        "frames": [
+          2
+        ],
+        "palettes": [
+          2
+        ],
+        "flips": [
+          0,
+          64,
+          128
+        ],
+        "at": [
+          [
+            76,
+            44
+          ],
+          [
+            84,
+            52
+          ],
+          [
+            92,
+            60
+          ]
+        ],
+        "spr_peak": 3,
+        "spr_at": 44,
+        "frame": 59
+      },
+      {
+        "phase": 2,
+        "timer": 47,
+        "stage": 7,
+        "react": 255,
+        "cells": 0,
+        "shapes": [],
+        "frames": [],
+        "palettes": [],
+        "flips": [],
+        "at": [],
+        "spr_peak": 2,
+        "spr_at": 32,
+        "frame": 60
+      }
+    ]
+  }
+}
