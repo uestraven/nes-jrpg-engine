@@ -8096,6 +8096,97 @@ class HostBattleEffects(unittest.TestCase):
             gw._validate_fx_icons(swapped, pathlib.Path("icons.battlesprites"))
         self.assertIn("animates backwards", str(ctx.exception))
 
+    def test_every_family_is_biased_toward_the_subject_it_draws_on(self):
+        """**THE ANCHOR IS THE RESONANCE SIGIL'S AND IT IS NOT THE SUBJECT.**
+
+        `bt_mark_pos_any` is reused rather than copied, which is right -- a
+        second copy of the position arithmetic is the shape this project has
+        paid for six times -- but it answers where a SIGIL goes: eight pixels
+        above a selection cursor that sits OFF the creature's right edge.
+        Measured on the rendered frame, the attack chevron appeared above and
+        to the right of the GRUB it struck, with every OAM entry correct.
+
+        The correction is a per-family bias in the emitted layout, which costs
+        nothing because the layouts are bank 6 bytes. This asserts it is
+        actually there and on the right side: a foe family's cells must sit
+        LEFT of the anchor (toward the creature) and an ally family's RIGHT
+        (toward the member), and both must sit BELOW it.
+        """
+        for fam in range(gw.BT_FX_FAMILIES):
+            with self.subTest(family=fam):
+                cells = support.battle_effect_layout(fam) \
+                    if hasattr(support, "battle_effect_layout") else None
+                if cells is None:
+                    self.skipTest("support lacks the layout reader")
+                bx, by = gw.FX_SIDE[fam]
+                self.assertGreater(
+                    by, 0,
+                    f"family {fam} is not biased downward, so it would draw "
+                    f"above its subject")
+                if bx < 0:
+                    self.assertTrue(
+                        all(dx < 0 for dx, _ in cells),
+                        f"family {fam} targets a foe but has a cell right of "
+                        f"the anchor, which is off the creature: {cells}")
+                else:
+                    self.assertTrue(
+                        all(dx >= 0 for dx, _ in cells),
+                        f"family {fam} targets an ally but has a cell left of "
+                        f"the anchor: {cells}")
+
+    def test_the_vertical_bias_is_exact_for_every_creature_size(self):
+        """**THE VERTICAL BIAS IS DERIVED AND THE HORIZONTAL ONE CANNOT BE.**
+        The compiler places an enemy's cursor four pixels above the vertical
+        centre and the sigil eight above that, so `+8` centres an 8-pixel cell
+        for EVERY creature size, exactly. The horizontal equivalent would need
+        `-w*4 - 4`, which is -20 for a 32-pixel creature and -44 for an
+        80-pixel one -- so the single offset is a compromise and this records
+        which of the two is which.
+        """
+        self.assertEqual(gw.FX_FOE_BIAS[1], 8)
+        for f in self.b["formations"]:
+            for m in f["members"]:
+                e = m["_enemy"]
+                anchor_y = m["row"] * 8 + e["_h"] * 4 - 4 - 8
+                centre_y = m["row"] * 8 + e["_h"] * 4
+                with self.subTest(enemy=e["name"], formation=f["name"]):
+                    self.assertEqual(
+                        anchor_y + gw.FX_FOE_BIAS[1], centre_y - 4,
+                        f"the vertical bias does not centre an 8-pixel cell "
+                        f"on {e['name']}")
+
+    def test_the_harness_tile_bounds_mirror_the_generated_sheet(self):
+        """**THE MESEN ITEM SPELLS THE TILE RANGE AS LITERALS AND MUST.**
+        `BT_TILE_*` are assembler constants rather than addresses, so they are
+        not in the symbol prelude and `H.addr` cannot reach them -- the same
+        reason `BT_ANIM_FRAMES` is a literal in `qualify_world_battle_anim.lua`
+        and `HostBattleTimingMirror` pins it.
+
+        A new indicator shifts all nine effect frames, and without this the
+        item would quietly watch the Resonance sigils instead and report "an
+        ordinary ATTACK put no effect sprite in OAM at all" -- which reads as
+        an engine defect.
+        """
+        lua = (REPO / "tools" / "container" / "harness"
+               / "qualify_world_battle_fx.lua")
+        if not lua.exists():
+            self.skipTest("the effect harness is absent")
+        text = lua.read_text()
+        m = re.search(r"local FX_FIRST, FX_LAST = (\d+), (\d+)", text)
+        self.assertIsNotNone(m, "the harness no longer mirrors the bounds")
+        first, last = int(m.group(1)), int(m.group(2))
+        names = gw.fx_shape_frame_names()
+        order = list(self.b["_icons"])
+        base = sum(len(c) for c in self.b["_chars"]) * gw.BT_SPRITE_TILES
+        want_first = base + order.index(names[0])
+        want_last = base + order.index(names[-1])
+        self.assertEqual(
+            (first, last), (want_first, want_last),
+            f"the harness watches tiles {first}..{last} and the sheet is at "
+            f"{want_first}..{want_last}")
+        m = re.search(r"local FX_SHEET_TILES = (\d+)", text)
+        self.assertEqual(int(m.group(1)), gw.BT_FX_SHEET_TILES)
+
     def test_the_sprite_pattern_table_still_has_room(self):
         """**ELEVEN SPARE TILES, NOT NINETEEN.** Work package A's assessment
         said nineteen and the compiler's own budget check corrected it in one

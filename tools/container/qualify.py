@@ -274,7 +274,8 @@ def main() -> int:
                          "world-stress, world-text, world-party, "
                          "world-battle, world-combat, world-abilities, world-overlay, "
                          "overlay-fixture, world-overlay-poison, "
-                         "world-resolver, world-battle-anim")
+                         "world-resolver, world-battle-anim, "
+                         "world-battle-fx")
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args()
 
@@ -667,6 +668,40 @@ def main() -> int:
                             "020-E.1 recorded. Sequential captures of both "
                             "reactions are written as the frames this run "
                             "actually rendered.")
+
+    # ---- BPI-002 the action effect, ON THE SCREEN ----
+    # A SEPARATE ITEM FROM `world-battle-anim`, and the split is the same one
+    # that separates the anim item from `world-battle`: that one is about the
+    # enemy's own BACKGROUND tiles leaving and returning, this is about the
+    # SPRITE effect the action draws over them.
+    #
+    # **THE TABLE-LEVEL EXACTNESS IS DELIBERATELY NOT HERE.**
+    # `EmulatedActionEffects` owns which family an ability resolves to, the
+    # frame order, the four flips of a four-cell burst, the cells' authored
+    # offsets and that no effect outlives its action. A second copy of that
+    # arithmetic in Lua would be a second definition of the same oracle, which
+    # this project has paid for six times.
+    if want("world-battle-fx"):
+        suite.run_item("qualify_world_battle_fx.lua", "authentic",
+                       name="world-battle-fx", timeout=1200,
+                       rom_name="jrpg-engine-demo", symbols="world",
+                       note="BPI-002 action presentation, AUTHENTIC: one "
+                            "ordinary ATTACK driven through the controller. "
+                            "The claim is a PIXEL claim made by DIFFERENCE -- "
+                            "the effect's own OAM box must render differently "
+                            "with the effect up and with it gone -- because an "
+                            "OAM entry is not a pixel: M2-D's command cursor "
+                            "was set in a variable and drawn nowhere, and "
+                            "BPI-002's own first build drew fire magic's "
+                            "bloom for every sword swing with every table "
+                            "correct. No palette index is compared against a "
+                            "screen pixel, which is the vacuous shape 020-E.1 "
+                            "recorded. The tile range is MIRRORED from the "
+                            "generated constants and pinned by "
+                            "HostBattleEffects, because BT_TILE_* are "
+                            "assembler constants and not in the prelude. "
+                            "Sequential captures of each effect step are the "
+                            "frames this run actually rendered.")
 
     # ---- M2-F.1 combatant state, 022-C §4 and §16 ----
     # A SEPARATE ITEM FROM `world-battle`, and the split is deliberate.

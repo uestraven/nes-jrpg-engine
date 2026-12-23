@@ -2542,6 +2542,46 @@ BT_FX_CELLS_MAX = 4
 #: thirds of the way through.
 FX_SHAPES = ("sweep", "bloom", "spark")
 FX_SHAPE_FRAMES = 3
+#: ---- THE ANCHOR IS THE RESONANCE SIGIL'S, AND IT IS NOT THE SUBJECT -------
+#: The effect player calls `bt_mark_pos_any`, which is deliberately reused
+#: rather than copied -- a second copy of the position arithmetic is the shape
+#: this project has paid for six times. But that anchor is where a SIGIL goes:
+#: for an enemy it is eight pixels above the selection cursor, which sits OFF
+#: the creature's right edge, and for a party member it is up and to the left
+#: of the artwork. An effect drawn at the raw anchor therefore sits beside the
+#: subject rather than on it -- measured on the rendered frame, where the
+#: attack chevron appeared above and to the right of the GRUB it struck.
+#:
+#: **THE CORRECTION IS DATA, WHICH IS WHY IT COST NOTHING.** The layouts are
+#: bank 6 bytes, so a per-family bias toward the subject is free, and the
+#: authored offsets below stay readable as "the shape, relative to the
+#: subject" with the anchor's quirk accounted for once.
+#:
+#: Derived rather than guessed. The compiler places an enemy's cursor at
+#: `col*8 + w*8` (the right edge) and `row*8 + h*4 - 4` (four above the
+#: vertical centre), and the sigil eight above that -- so the VERTICAL bias is
+#: `+8` for every creature size, exactly, because the anchor tracks the centre.
+#: The horizontal bias cannot be: it would need `-w*4 - 4`, which is -20 for a
+#: 32-pixel creature and -44 for an 80-pixel one. -24 centres the 32s, sits
+#: left of centre on the 48s and inside the left third of the 80s, which is
+#: the best a size-independent offset can do and is why the figure is -24
+#: rather than -20.
+#:
+#: A party member is 16x24 at `(x, y)` with its anchor at `(x-8, y-8)`, so the
+#: ally bias is `(+8, +16)`: a two-cell effect then spans the member's width
+#: exactly and sits across its middle.
+FX_FOE_BIAS = (-24, 8)
+FX_ALLY_BIAS = (8, 16)
+#: Which side each family's subject is on. A reaction follows the action that
+#: triggered it, and every mark-applying ability in playable content strikes a
+#: foe, so it is biased as one.
+FX_SIDE = {
+    BT_FX_PHYSICAL: FX_FOE_BIAS, BT_FX_SKILL: FX_FOE_BIAS,
+    BT_FX_MAGIC: FX_FOE_BIAS, BT_FX_MAGIC_GROUP: FX_FOE_BIAS,
+    BT_FX_HEAL: FX_ALLY_BIAS, BT_FX_STATUS: FX_ALLY_BIAS,
+    BT_FX_REVIVE: FX_ALLY_BIAS, BT_FX_DEFEND: FX_ALLY_BIAS,
+    BT_FX_ITEM: FX_ALLY_BIAS, BT_FX_REACTION: FX_FOE_BIAS,
+}
 BT_FX_TABLE = {
     BT_FX_PHYSICAL:    ("sweep", 3, 2, [(0, -4), (8, -4)]),
     BT_FX_SKILL:       ("sweep", 3, 3, [(-4, -8), (4, 0), (12, 8)]),
@@ -3679,7 +3719,12 @@ def _validate_mark_placement(b: dict, root: pathlib.Path) -> dict:
         for _lab, _ax, ay in sig:
             for fam, (_shape, _nf, ncells, cells) in BT_FX_TABLE.items():
                 add = [0] * 262
-                for dx, dy in cells[:ncells]:
+                # **THE BIAS MUST BE APPLIED HERE TOO.** The emitted layout
+                # carries it, so a bound computed from the authored offsets
+                # alone describes positions the runtime never draws at.
+                _bx, by = FX_SIDE[fam]
+                for dx, dy0 in cells[:ncells]:
+                    dy = dy0 + by
                     for sl in range(ay + dy + 1, ay + dy + 9):
                         if 0 <= sl < 262:
                             add[sl] += 1
@@ -5030,8 +5075,9 @@ def emit_battle_inc(b: dict) -> str:
         flat, offsets = [], []
         for f in range(BT_FX_FAMILIES):
             offsets.append(len(flat))
+            bx, by = FX_SIDE[f]
             for dx, dy in BT_FX_TABLE[f][3]:
-                flat += [dx & 0xFF, dy & 0xFF]
+                flat += [(dx + bx) & 0xFF, (dy + by) & 0xFF]
         if len(flat) > 255:
             raise AssetError(
                 f"the effect cell layouts pack to {len(flat)} bytes and the "
