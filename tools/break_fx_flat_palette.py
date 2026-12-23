@@ -20,7 +20,13 @@ import pathlib
 
 ANCHOR = """        lda bt_fx_elem_pal, x
         sta tmp6                        ; BPI05: the element IS the colour"""
-BROKEN = """        lda #BT_ICON_PALETTE            ; NC: one palette for every element
+# **A LITERAL, NOT `BT_ICON_PALETTE`.** That constant is emitted to the DATA
+# include, which only `battle.s` may include -- the first version of this
+# control used it and the build was refused with "Symbol 'BT_ICON_PALETTE' is
+# undefined", which reports as BUILD FAILED and proves nothing about the
+# oracle. 3 is a real sprite palette that no element the content applies maps
+# to, so both the fire oracle and the neutral one see the wrong colour.
+BROKEN = """        lda #3                          ; NC: one palette for every element
         sta tmp6"""
 
 p = pathlib.Path("src/world/battle_fx.s")
