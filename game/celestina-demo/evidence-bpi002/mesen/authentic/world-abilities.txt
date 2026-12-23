@@ -1,0 +1,95 @@
+PASS battle-entered: the battle scene never opened (phase=2 mask=30 fade=0)
+PASS party-turn: no party member ever owned an interactive turn, so nothing below drives a mechanic
+INFO screenshot abilities-turn-owned: 4150 bytes PNG
+PASS panel-mp-readable: slot 0's MP field decodes to nothing (tile nil)
+PASS panel-mp-at-entry: slot 0 renders 12 for a battle-local 12
+PASS panel-mp-readable: slot 1's MP field decodes to nothing (tile nil)
+PASS panel-mp-at-entry: slot 1 renders 30 for a battle-local 30
+PASS panel-mp-readable: slot 2's MP field decodes to nothing (tile nil)
+PASS panel-mp-at-entry: slot 2 renders 4 for a battle-local 4
+PASS panel-mp-readable: slot 3's MP field decodes to nothing (tile nil)
+PASS panel-mp-at-entry: slot 3 renders 999 for a battle-local 999
+PASS panel-mp-at-entry: no occupied slot was compared, so the check above passed over an empty set
+PASS command-cursor: could not reach command 1 (bt_cmd=1)
+PASS submenu-open: MAGIC did not open the ability list (phase=3)
+INFO screenshot abilities-submenu: 4131 bytes PNG
+PASS submenu-chosen: selecting an ability did not enter target selection (phase=4)
+PASS ability-published: act_ability is 0, which is not an authored index
+INFO screenshot abilities-targeting: 4174 bytes PNG
+PASS ability-committed: the chosen ability never committed, so no cost could have been paid
+PASS ability-kind: the committed command was 1, which is not MAGIC or SKILL
+PASS mp-direction: the actor's MP rose from 999 to 995
+PASS panel-mp-follows: MP fell from 999 to 995 and the panel renders 995. This is the 024-E-R1 defect's twin: the state changed and the screen did not
+INFO screenshot abilities-mp-spent: 4067 bytes PNG
+PASS enemy-command: slot 5 published command 0, which the resolver does not execute
+PASS enemy-target: slot 5 published target 2 on its own side
+PASS command-cursor: could not reach command 3 (bt_cmd=3)
+PASS command-cursor: could not reach command 3 (bt_cmd=3)
+PASS enemy-command: slot 7 published command 0, which the resolver does not execute
+PASS enemy-target: slot 7 published target 2 on its own side
+PASS enemy-command: slot 6 published command 0, which the resolver does not execute
+PASS enemy-target: slot 6 published target 3 on its own side
+PASS command-cursor: could not reach command 3 (bt_cmd=3)
+PASS command-cursor: could not reach command 3 (bt_cmd=3)
+PASS enemy-command: slot 5 published command 2, which the resolver does not execute
+PASS enemy-target: slot 5 published target 2 on its own side
+PASS command-cursor: could not reach command 3 (bt_cmd=3)
+PASS enemy-command: slot 7 published command 2, which the resolver does not execute
+PASS enemy-target: slot 7 published target 2 on its own side
+PASS command-cursor: could not reach command 3 (bt_cmd=3)
+PASS enemy-command: slot 6 published command 2, which the resolver does not execute
+PASS enemy-target: slot 6 published target 2 on its own side
+PASS command-cursor: could not reach command 3 (bt_cmd=3)
+PASS command-cursor: could not reach command 3 (bt_cmd=3)
+PASS enemy-command: slot 7 published command 2, which the resolver does not execute
+PASS enemy-target: slot 7 published target 3 on its own side
+PASS enemy-command: slot 5 published command 2, which the resolver does not execute
+PASS enemy-target: slot 5 published target 1 on its own side
+PASS command-cursor: could not reach command 3 (bt_cmd=3)
+PASS enemy-command: slot 6 published command 0, which the resolver does not execute
+PASS enemy-target: slot 6 published target 2 on its own side
+PASS command-cursor: could not reach command 3 (bt_cmd=3)
+PASS command-cursor: could not reach command 3 (bt_cmd=3)
+PASS command-cursor: could not reach command 3 (bt_cmd=3)
+PASS enemy-command: slot 7 published command 0, which the resolver does not execute
+PASS enemy-target: slot 7 published target 3 on its own side
+PASS enemy-command: slot 5 published command 0, which the resolver does not execute
+PASS enemy-target: slot 5 published target 0 on its own side
+PASS enemy-command: slot 6 published command 0, which the resolver does not execute
+PASS enemy-target: slot 6 published target 3 on its own side
+PASS enemy-actions: no enemy published an action in 2400 frames
+INFO screenshot abilities-enemy-turns: 3978 bytes PNG
+PASS status-representable: the battle ended before the status bytes were read, so they are exploration's attribute data and not a combat model
+PASS status-representable: cb_st_incap[0] is $00 -- a kind with no duration
+PASS status-representable: cb_st_incap[0] is $00 -- a duration with no kind
+PASS status-representable: cb_st_speed[0] is $00 -- a kind with no duration
+PASS status-representable: cb_st_speed[0] is $00 -- a duration with no kind
+PASS status-representable: cb_st_incap[1] is $00 -- a kind with no duration
+PASS status-representable: cb_st_incap[1] is $00 -- a duration with no kind
+PASS status-representable: cb_st_speed[1] is $00 -- a kind with no duration
+PASS status-representable: cb_st_speed[1] is $00 -- a duration with no kind
+PASS status-representable: cb_st_incap[2] is $00 -- a kind with no duration
+PASS status-representable: cb_st_incap[2] is $00 -- a duration with no kind
+PASS status-representable: cb_st_speed[2] is $00 -- a kind with no duration
+PASS status-representable: cb_st_speed[2] is $00 -- a duration with no kind
+PASS status-representable: cb_st_incap[3] is $00 -- a kind with no duration
+PASS status-representable: cb_st_incap[3] is $00 -- a duration with no kind
+PASS status-representable: cb_st_speed[3] is $00 -- a kind with no duration
+PASS status-representable: cb_st_speed[3] is $00 -- a duration with no kind
+PASS status-representable: cb_st_incap[4] is $00 -- a kind with no duration
+PASS status-representable: cb_st_incap[4] is $00 -- a duration with no kind
+PASS status-representable: cb_st_speed[4] is $00 -- a kind with no duration
+PASS status-representable: cb_st_speed[4] is $00 -- a duration with no kind
+PASS status-representable: cb_st_incap[5] is $00 -- a kind with no duration
+PASS status-representable: cb_st_incap[5] is $00 -- a duration with no kind
+PASS status-representable: cb_st_speed[5] is $00 -- a kind with no duration
+PASS status-representable: cb_st_speed[5] is $00 -- a duration with no kind
+PASS status-representable: cb_st_incap[6] is $00 -- a kind with no duration
+PASS status-representable: cb_st_incap[6] is $00 -- a duration with no kind
+PASS status-representable: cb_st_speed[6] is $00 -- a kind with no duration
+PASS status-representable: cb_st_speed[6] is $00 -- a duration with no kind
+PASS status-representable: cb_st_incap[7] is $00 -- a kind with no duration
+PASS status-representable: cb_st_incap[7] is $00 -- a duration with no kind
+PASS status-representable: cb_st_speed[7] is $00 -- a kind with no duration
+PASS status-representable: cb_st_speed[7] is $00 -- a duration with no kind
+PASS text-bounds: wtext_bad is 0; an out-of-range cursor is a caller bug

@@ -1,0 +1,17 @@
+PASS text-forced-blank: nametable row 5 col 0 reads 166,175,178,163,165,164,128,162,172,161,174,171 for FORCED BLANK; the font contract says 166,175,178,163,165,164,128,162,172,161,174,171
+PASS text-alphabetic: nametable row 0 col 0 reads 161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,176 for ABCDEFGHIJKLMNOP; the font contract says 161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,176
+PASS text-digits-punctuation: nametable row 1 col 0 reads 144,145,146,147,148,149,150,151,152,153,128,140,142,154,141 for 0123456789 ,.:-; the font contract says 144,145,146,147,148,149,150,151,152,153,128,140,142,154,141
+PASS text-placement-left: nametable row 4 col 0 reads 177,181,165,181,165,164 for QUEUED; the font contract says 177,181,165,181,165,164
+PASS text-placement-right: nametable row 4 col 16 reads 181,176,164,161,180,165 for UPDATE; the font contract says 181,176,164,161,180,165
+PASS text-clear-both-states: row 3 showed text=true blank=true; both are needed
+PASS text-decimal-digits: row 2 col 0 reads 145,146,146, which is not three digit glyphs
+PASS text-updates-are-live: the dec16 field did not change over 40 frames, so nothing is being queued
+PASS text-rendered-alphabetic: screen row 3 has 3 distinct colours; the glyph pixels are not reaching the framebuffer
+PASS text-rendered-forced-blank: screen row 43 has 7 distinct colours
+PASS text-water-banks-approved: R0 took unapproved banks 
+PASS text-water-banks-all-seen: R0 was observed on 4 bank(s); all four approved banks must be seen or the stability check means nothing
+PASS text-glyphs-stable-across-water-banks: the rendered text row differs on bank -1; the font is not in R1's window
+PASS text-no-refusals: wtext_refused is 0
+PASS text-no-caller-bugs: wtext_bad is 0
+PASS text-emitters-ran: wtp_writes is 366
+INFO screenshot text-screen: 4510 bytes PNG

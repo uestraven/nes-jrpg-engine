@@ -1,0 +1,83 @@
+PASS collision: the first scene became ready
+PASS collision: reached overworld
+PASS collision: overworld has 6 solid NPCs resident, as authored (got 6, want 6)
+PASS collision: overworld slot 0 (NPC 0) solidity matches its authored flag (got true, want true)
+PASS collision: overworld slot 1 (NPC 1) solidity matches its authored flag (got true, want true)
+PASS collision: overworld slot 2 (NPC 2) solidity matches its authored flag (got true, want true)
+PASS collision: overworld slot 3 (NPC 3) solidity matches its authored flag (got true, want true)
+PASS collision: overworld slot 4 (NPC 4) solidity matches its authored flag (got true, want true)
+PASS collision: overworld slot 5 (NPC 5) solidity matches its authored flag (got true, want true)
+PASS collision: overworld loads with no two solid entities on one metatile
+PASS collision: overworld reached the tile beside NPC 0
+PASS collision: overworld standing x (got 2, want 2)
+PASS collision: overworld standing y (got 3, want 3)
+PASS collision: overworld did not move into the solid NPC (x) (got 2, want 2)
+PASS collision: overworld did not move into the solid NPC (y) (got 3, want 3)
+PASS collision: overworld a refused step left no partial movement in 120 frames (got 0, want 0)
+PASS collision: overworld no flat-fill frame while blocked (ACTUAL VIDEO, not a shadow buffer) (got 0, want 0)
+PASS collision: overworld the refusal was counted as OCCUPANCY, not terrain
+PASS collision: overworld the refusal was counted as a block
+PASS collision: overworld at least two metasprites stayed live in OAM while the player was blocked (worst frame 12 sprites)
+PASS collision: overworld movement resumed under a HELD button after the refusal, with no release and re-press (escaped down)
+INFO screenshot collision-overworld-solid-refused: 3146 bytes PNG
+PASS collision: reached interior
+PASS collision: interior has 3 solid NPCs resident, as authored (got 3, want 3)
+PASS collision: interior slot 0 (NPC 0) solidity matches its authored flag (got true, want true)
+PASS collision: interior slot 1 (NPC 1) solidity matches its authored flag (got true, want true)
+PASS collision: interior slot 2 (NPC 2) solidity matches its authored flag (got true, want true)
+PASS collision: interior loads with no two solid entities on one metatile
+PASS collision: interior reached the tile beside NPC 0
+PASS collision: interior standing x (got 2, want 2)
+PASS collision: interior standing y (got 1, want 1)
+PASS collision: interior did not move into the solid NPC (x) (got 2, want 2)
+PASS collision: interior did not move into the solid NPC (y) (got 1, want 1)
+PASS collision: interior a refused step left no partial movement in 120 frames (got 0, want 0)
+PASS collision: interior no flat-fill frame while blocked (ACTUAL VIDEO, not a shadow buffer) (got 0, want 0)
+PASS collision: interior the refusal was counted as OCCUPANCY, not terrain
+PASS collision: interior the refusal was counted as a block
+PASS collision: interior at least two metasprites stayed live in OAM while the player was blocked (worst frame 16 sprites)
+PASS collision: interior movement resumed under a HELD button after the refusal, with no release and re-press (escaped left)
+INFO screenshot collision-interior-solid-refused: 3144 bytes PNG
+PASS collision: reached village
+PASS collision: village has 4 solid NPCs resident, as authored (got 4, want 4)
+PASS collision: village slot 0 (NPC 0) solidity matches its authored flag (got true, want true)
+PASS collision: village slot 1 (NPC 1) solidity matches its authored flag (got true, want true)
+PASS collision: village slot 2 (NPC 2) solidity matches its authored flag (got true, want true)
+PASS collision: village slot 3 (NPC 3) solidity matches its authored flag (got true, want true)
+PASS collision: village slot 4 (NPC 4) solidity matches its authored flag (got false, want false)
+PASS collision: village loads with no two solid entities on one metatile
+PASS collision: village reached the tile beside NPC 0
+PASS collision: village standing x (got 3, want 3)
+PASS collision: village standing y (got 0, want 0)
+PASS collision: village did not move into the solid NPC (x) (got 3, want 3)
+PASS collision: village did not move into the solid NPC (y) (got 0, want 0)
+PASS collision: village a refused step left no partial movement in 120 frames (got 0, want 0)
+PASS collision: village no flat-fill frame while blocked (ACTUAL VIDEO, not a shadow buffer) (got 0, want 0)
+PASS collision: village the refusal was counted as OCCUPANCY, not terrain
+PASS collision: village the refusal was counted as a block
+PASS collision: village at least two metasprites stayed live in OAM while the player was blocked (worst frame 24 sprites)
+PASS collision: village movement resumed under a HELD button after the refusal, with no release and re-press (escaped left)
+INFO screenshot collision-village-solid-refused: 4286 bytes PNG
+PASS collision: village walked onto the non-solid NPC
+PASS collision: village stands on the non-solid NPC (x) (got 9, want 9)
+PASS collision: village stands on the non-solid NPC (y) (got 11, want 11)
+PASS collision: village a non-solid NPC produced NO occupancy refusal -- it is not treated as an obstacle (got 360, want 360)
+PASS collision: village the frame is still being rendered with the player on top of the NPC
+INFO screenshot collision-village-nonsolid-passthrough: 4160 bytes PNG
+PASS collision: reached storeroom
+PASS collision: storeroom has 1 solid NPCs resident, as authored (got 1, want 1)
+PASS collision: storeroom slot 0 (NPC 0) solidity matches its authored flag (got true, want true)
+PASS collision: storeroom loads with no two solid entities on one metatile
+PASS collision: at least three populated maps were exercised, got 4
+PASS collision: reached the busiest map for the traversal
+PASS collision: the traversal ran 800 frames
+PASS collision: the player stayed composed throughout the traversal (worst frame 4 sprites)
+PASS collision: the occupancy query ran
+PASS collision: refusals (360) cannot exceed queries (471)
+PASS collision: every refusal belongs to exactly one asker (360+0 = 360+0) (got 360, want 360)
+PASS collision: the player was refused by occupancy at least once
+PASS collision: no frame deadline was missed across the whole run (got 0, want 0)
+PASS collision: no engine error was counted (got 0, want 0)
+PASS collision: no required VRAM update was refused (got 0, want 0)
+PASS collision: no eligible NPC was refused a slot (got 0, want 0)
+INFO screenshot collision-traversal-end: 3297 bytes PNG

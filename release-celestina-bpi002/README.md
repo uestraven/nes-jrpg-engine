@@ -108,6 +108,15 @@ column and the per-ability cost suffix are all unchanged.
   per-element *shapes* would need sprite capacity that does not exist without
   displacing approved character artwork; that caveat was stated when the
   resource request was approved.
+* **The slash is orange and so are the creatures, and there is no brighter
+  option.** All four sprite palettes are `0F <body> 27 0F`: entry 2 is `$27` in
+  every one and entry 3 is black in every one, so an effect that must look the
+  same whatever element it carries — which a sword swing must — can only be
+  that orange over black. Against MEADOW's grass it reads clearly; against the
+  Thorn Hare's own yellow body it is more modest, and the black edge around the
+  stroke is what makes it findable at all. **Say if it is too quiet.** The only
+  levers left are a bigger slash or spending a palette on physical strikes,
+  and both are decisions rather than fixes.
 * **An effect is centred on a 32-pixel creature and sits left of centre on a
   larger one.** The position the engine has available is the Resonance sigil's
   anchor, and a single offset cannot centre on every creature size. If this

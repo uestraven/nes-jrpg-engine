@@ -376,6 +376,31 @@ anything. It is kept as a recipe that says so, with the figures it produced
 cited here — a target that quietly vanishes is indistinguishable from one
 nobody noticed was stale.
 
+### 7.4 The slash's contrast over a yellow creature is a palette limit
+
+Found the same way as §7.3, by looking at the **game's** rendered frame rather
+than the engine demonstration's. The SWEEP's mass is colour 2 because a
+physical strike has no element and must not pretend to one — and colour 2 is
+`$27` in all four sprite palettes, by the same arithmetic that gave 020-E.1 its
+"there is no brighter option": entry 2 is `$27` in every palette and entry 3 is
+black in every one.
+
+Over MEADOW's grass the chevron reads clearly. Over the **Thorn Hare's own
+yellow body** it is modest — the `$27`/`$28` adjacency `ind_cursor` already
+records, in a new place. The stroke was re-authored with a **closed black edge
+on both sides**, which is what made the cursor findable beside a grub and does
+the same here; the first version edged only the upper-left of the band and was
+measurably worse.
+
+**The residual is not fixable without a decision.** Moving the sweep's mass to
+colour 1 would let a palette recolour it, but with four palettes and four
+elements the content uses, `none` must then take green or olive — both of
+which are worse over grass — and it would collide with ice, which a host test
+forbids precisely so that fire and ice cannot read alike. The alternatives are
+a larger slash (more sprites) or spending a palette on physical strikes
+(a reservation). **Both are Executive decisions and the playtest is where they
+belong**, so the limitation is stated in the package rather than pre-empted.
+
 ---
 
 ## 9. What this does not do
