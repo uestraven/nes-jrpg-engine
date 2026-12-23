@@ -307,7 +307,8 @@ what is drawn.
 
 | tier | result |
 |---|---|
-| host | pending the complete gate |
+| host | **804 / 804**, zero skips |
+| engine gate | **1,702 / 1,704, composed — see §8.2** |
 | `EmulatedActionEffects` | **7 / 7** |
 | `HostBattleEffects` | **17 / 17** |
 | `world-battle-fx` (Mesen, AUTHENTIC) | **11 checks, 0 failed** |
@@ -361,14 +362,46 @@ emitted to the *data* include that only `battle.s` may include — `Symbol
 about the oracle. A literal 3 is a real sprite palette no applied element maps
 to, so both halves of the claim see it.
 
-### 8.2 One stale control anchor, repointed
+### 8.2 TWO GATE FAILURES, BOTH EXPIRED PREMISES, AND BOTH RETAINED
+
+**The complete gate found both and nine targeted suites passed on them.** The
+first run came in at **1,702 of 1,704** with the inventory otherwise reconciled
+— 0 missing, 0 duplicated, 0 unexpected, 0 errored, 0 skipped — and neither
+failure is a defect in the engine.
+
+**`test_every_party_size_composes_the_right_sprite_count`.** It excluded the
+two *indicator* tiles by index, and **its own comment said a future test must
+not reintroduce that conflation for the Resonance mark**. BPI-002 added nine
+more sprite tiles, so a party of three composed **20 "party" sprites where 18
+were expected** — two of them the attack slash. The boundary is **derived** now
+rather than enumerated: the asset compiler lays the sheet out as poses,
+indicators, effects, sigils, so every party pose tile is below the *first*
+indicator and a tenth sprite kind cannot break it.
+
+**`test_bank_four_and_six_occupancy_is_measured`.** The bank 4 record said
+4,580, which was the occupancy *before* the command-kind test of §7.2 was
+added. The record is a resource record and lagging it by three bytes is exactly
+what that test exists to catch.
+
+**Both ROMs are byte-identical after the corrections** — one is a test and the
+other a prose field — which is why the package and every figure above still
+stand. Re-verified standalone: `EmulatedBattlePartySizes` **2 / 2** and the
+host tier **804 / 804**.
+
+**This evidence is COMPOSED and may not be reported as a single figure.** That
+is M2-F.4's disposition and 027-H's §4a precedent: a first gate run that failed
+is retained, the affected classes are re-verified standalone, and the two
+results are quoted as two results. A clean 1,704 / 1,704 run has **not** been
+performed.
+
+### 8.3 One stale control anchor, repointed
 
 `break_reso_invisible_mark.py` anchored on `lda #BT_ICON_PALETTE` in
 `bt_draw_marks`, which the per-element palette replaced.
 `HostPythonDriverControlAnchors` caught it in the gate's host tier, which is
 what that class exists for.
 
-### 8.3 `make fx-feasibility` is RETIRED
+### 8.4 `make fx-feasibility` is RETIRED
 
 `battle_fx.s` is in `WORLD_OWN` and the `BPI002_FEASIBILITY` gate is gone, so
 the target would link the module twice and fail at the link rather than measure
