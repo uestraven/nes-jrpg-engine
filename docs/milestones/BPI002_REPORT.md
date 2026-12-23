@@ -311,10 +311,13 @@ what is drawn.
 | engine gate | **1,702 / 1,704, composed — see §8.2** |
 | `EmulatedActionEffects` | **7 / 7** |
 | `HostBattleEffects` | **17 / 17** |
-| `world-battle-fx` (Mesen, AUTHENTIC) | **11 checks, 0 failed** |
+| engine Mesen | **55 items / 3,680 checks / 0 failed** |
+| game Mesen | **26 items / 2,500 checks / 0 failed** |
+| game regression | **91 / 91** |
+| `world-battle-fx` (Mesen, AUTHENTIC) | **11 checks, 0 failed** on BOTH ROMs |
 | negative controls | **3 patches, 3 discriminating, 0 not proven** |
 | effect measurement | 5 families, 0 failures, exit 0 |
-| determinism | pending the complete gate |
+| determinism | **byte-identical**, a complete second build of both targets |
 
 ### 8.0 The rendered demonstration
 
