@@ -2498,6 +2498,53 @@ BATTLE_BANK_PY = 4
 BT_PANEL_NAME_MAX = 9
 BT_PANEL_DIGITS = 4
 BT_PANEL_VALUE_MAX = 10 ** BT_PANEL_DIGITS - 1
+#: ---- BPI-002: the presentation families -------------------------------
+#: One row per family, and the ORDER is the contract the runtime indexes with.
+BT_FX_PHYSICAL, BT_FX_SKILL, BT_FX_MAGIC, BT_FX_MAGIC_GROUP = 0, 1, 2, 3
+BT_FX_HEAL, BT_FX_STATUS, BT_FX_REVIVE, BT_FX_DEFEND = 4, 5, 6, 7
+BT_FX_ITEM, BT_FX_REACTION = 8, 9
+BT_FX_FAMILIES = 10
+#: Four 8x8 cells a frame is what the sprite budget affords beside the party's
+#: 24 and the Resonance marks' peak -- work package A measured 40 free and 6
+#: of 8 per scanline.
+BT_FX_CELLS_MAX = 4
+#: (first tile, frames, cells a frame, cell offsets from the target anchor).
+#: The offsets are what give each family its SHAPE: a slash sweeps across the
+#: creature, a burst blooms from its centre, a restorative rises from beneath.
+#: **TWO SHARED SHAPES, AND THE FAMILIES DIFFER BY LAYOUT RATHER THAN BY
+#: ARTWORK.** The sprite pattern table is 237 of its 256 tiles occupied --
+#: four character designs at 62/62/62/51 -- so there are NINETEEN spare tile
+#: indices and no fifth 1 KiB window to map, because MMC3's R2-R5 are exactly
+#: the 4 KiB table. A first draft gave each family its own frames and wanted
+#: 102 tiles: five times what exists.
+#:
+#: What makes a family recognisable is mostly FREE. The cell LAYOUT is table
+#: data in bank 6, not pixels: a slash that sweeps across a creature, a burst
+#: that blooms from its centre and a restorative that rises from beneath are
+#: three different animations drawn from the same two shapes, because the
+#: offsets differ and the frame count differs. Colour is free too -- the
+#: palette is a per-sprite attribute.
+#:
+#: So: a 4-frame SWEEP of 2 cells (8 tiles) and a 4-frame BLOOM of 2 cells
+#: (8 tiles), 16 of the 19 spare indices, with 3 left for authoring headroom.
+#: The bases here are relative to the sheet's own start; the compiler places
+#: it after the poses and the icons.
+FX_SWEEP, FX_BLOOM = 0, 8
+BT_FX_TABLE = {
+    BT_FX_PHYSICAL:    (FX_SWEEP, 4, 2, [(0, -4), (8, -4)]),
+    BT_FX_SKILL:       (FX_SWEEP, 4, 3, [(-4, -8), (4, 0), (12, 8)]),
+    BT_FX_MAGIC:       (FX_BLOOM, 4, 4, [(0, -8), (8, -8), (0, 0), (8, 0)]),
+    BT_FX_MAGIC_GROUP: (FX_BLOOM, 4, 4, [(-8, -8), (8, -8), (-8, 8), (8, 8)]),
+    BT_FX_HEAL:        (FX_BLOOM, 4, 2, [(0, 0), (8, -8)]),
+    BT_FX_STATUS:      (FX_BLOOM, 4, 2, [(0, -8), (8, 0)]),
+    BT_FX_REVIVE:      (FX_BLOOM, 4, 3, [(0, -8), (8, -8), (4, 0)]),
+    BT_FX_DEFEND:      (FX_SWEEP, 2, 2, [(0, 0), (8, 0)]),
+    BT_FX_ITEM:        (FX_BLOOM, 2, 1, [(0, -8)]),
+    BT_FX_REACTION:    (FX_BLOOM, 4, 4, [(-4, -4), (12, -4), (-4, 12), (12, 12)]),
+}
+#: The sheet the two shapes need, in tiles.
+BT_FX_SHEET_TILES = 16
+
 BT_CHR_BG_UNIT = 14
 #: Background banks beyond the first, AFTER the sprite region at units 16-19.
 #: 020-C §4's 80x80 major boss is what needs a second window; CHR units 20-255
@@ -4326,6 +4373,16 @@ def emit_battle_inc(b: dict) -> str:
     ] + [
         "",
         f"BT_ABIL_COUNT         = {len(b.get('abilities') or [])}",
+        # ---- BPI-002: the presentation families, as CONSTANTS -------------
+        # These go in the CONSTANTS include, not the data one: a label in
+        # `world_battle_data.inc` is emitted into every object that sees it,
+        # which is why only `battle.s` includes that file. `battle_fx.s`
+        # needs the bounds and the palette, so they belong here -- and a
+        # constant in the wrong file fails with "Symbol is undefined", which
+        # says nothing about which file it belongs in.
+        f"BT_FX_FAMILIES        = {BT_FX_FAMILIES}",
+        f"BT_FX_CELLS_MAX       = {BT_FX_CELLS_MAX}",
+        f"BT_FX_PALETTE         = 3",
         f"AB_MAX_TARGETS        = {AB_MAX_TARGETS}",
         f"AB_PER_CHARACTER      = {AB_PER_CHARACTER}",
         "; Six label characters and a NUL. The submenu multiplies by it.",
@@ -4755,6 +4812,60 @@ def emit_battle_inc(b: dict) -> str:
         # creature up from alternating bands instead of wiping it from one
         # edge. Four bytes, and it is data rather than code because the
         # runtime indexes it with the stage it has already computed.
+        # ---- BPI-002 work package B: the presentation families ---------
+        # **DERIVED, NOT AUTHORED, AND THAT IS THE POINT.** §4 asks the engine
+        # to select animation behaviour from authored metadata rather than
+        # from a branch per ability -- and the metadata it needs already
+        # exists: an ability's `kind`, its `element` and its `target` say
+        # which family it belongs to. So no ability record is edited, no
+        # provisional assignment or balance parameter moves, and adding an
+        # ability adds a table row rather than a code path. The same
+        # reasoning F6-UI-001 used to split MAGIC from SKILL at build time.
+        # **THE AUTHORED `kind` IS A STRING AND THE RUNTIME CONSTANTS ARE
+        # NOT.** A first draft compared it against the numeric `AK_*` values
+        # the resolver uses and every ability fell through to the magic arm,
+        # which is the quiet kind of wrong: the tables would have assembled,
+        # the build would have succeeded, and every sword swing would have
+        # cast a spell. The authored vocabulary is the compiler's to read.
+        BY_KIND = {
+            "heal": BT_FX_HEAL,
+            "revive": BT_FX_REVIVE,
+            "cleanse": BT_FX_STATUS,
+        }
+        fam = []
+        for ab in abil:
+            k = ab["kind"]
+            if k in BY_KIND:
+                f = BY_KIND[k]
+            elif k == "physical":
+                # A multi-hit physical is the SKILL family -- FLURRY's three
+                # strikes should not read as one sword swing. `hits` is
+                # authored, so this is metadata rather than a special case.
+                f = BT_FX_SKILL if ab.get("hits", 1) > 1 else BT_FX_PHYSICAL
+            else:
+                f = (BT_FX_MAGIC_GROUP
+                     if ab["target"] in ("all_foes", "all_allies")
+                     else BT_FX_MAGIC)
+            fam.append(f)
+        L.append(".global bt_abil_family")
+        L.append("bt_abil_family:")
+        L.append("        .byte " + ", ".join(str(f) for f in fam))
+        L.append(".global bt_fx_tile, bt_fx_frames, bt_fx_cells, bt_fx_layout")
+        for name, col in (("bt_fx_tile", 0), ("bt_fx_frames", 1),
+                          ("bt_fx_cells", 2)):
+            L.append(name + ":")
+            L.append("        .byte " + ", ".join(
+                str(BT_FX_TABLE[f][col]) for f in range(BT_FX_FAMILIES)))
+        # Fixed-width rows, four cells of two bytes, so the runtime indexes
+        # with a shift instead of a multiply.
+        L.append("bt_fx_layout:")
+        for f in range(BT_FX_FAMILIES):
+            cells = BT_FX_TABLE[f][3]
+            flat = []
+            for i in range(BT_FX_CELLS_MAX):
+                dx, dy = cells[i] if i < len(cells) else (0, 0)
+                flat += [dx & 0xFF, dy & 0xFF]
+            L.append("        .byte " + ", ".join(str(v) for v in flat))
         L.append(".global bt_death_perm")
         L.append("bt_death_perm:")
         L.append("        .byte 0, 2, 1, 3")

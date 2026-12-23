@@ -422,6 +422,21 @@ RESOLVE_ROM  := $(BUILD)/$(RESOLVE_NAME).nes
 # ROM; and it is the only configuration defining `RESOLVER_TEST_HOOKS`, the
 # test-only cost injection that makes NC-A12 discriminating. The production
 # build charges zero, which is the ratified cost of every authorized action.
+# ---- BPI-002 feasibility. MEASURES the presentation package's cost. ------
+# Bank 4 has zero authorised bytes left, so the prototype cannot live in the
+# production build even temporarily: the ceiling assertion is what stops an
+# unauthorised draw reaching an artifact. Four overrides plus the define,
+# exactly as every other isolated build here.
+FX_NAME ?= jrpg-fx-feasibility
+FX_GEN  ?= build/generated-fx
+FX_OBJ  ?= build/obj-fx
+fx-feasibility:
+	$(MAKE) --no-print-directory world \
+	    WORLD_NAME=$(FX_NAME) \
+	    GEN=$(FX_GEN) OBJ=$(FX_OBJ) \
+	    WORLD_EXTRA=src/world/battle_fx.s \
+	    WORLD_CA65EXTRA=-DBPI002_FEASIBILITY=1
+
 resolver-fixture:
 	$(MAKE) --no-print-directory world \
 	    WORLD_NAME=$(RESOLVE_NAME) \

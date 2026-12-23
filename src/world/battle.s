@@ -4555,6 +4555,16 @@ no_cursor:
         ; the party and the enemies in one system, so up to eight marks can
         ; stand at once. `cb_mark` is the per-combatant state M2-F.1 reserved
         ; for exactly this, and the walk below is what reads it.
+        ; ---- BPI-002 FEASIBILITY HOOK. ABSENT FROM PRODUCTION ----
+        ; `make fx-feasibility` defines BPI002_FEASIBILITY and links
+        ; src/world/battle_fx.s; every other build assembles this to nothing
+        ; and never links the module. `::` on the symbol -- a bare `.ifdef`
+        ; inside a `.proc` resolves in the current scope and would silently
+        ; never fire, which bit water.s, renderer.s and three demo hooks.
+        .ifdef ::BPI002_FEASIBILITY
+        .import bt_fx_tick
+        jsr bt_fx_tick
+        .endif
         jmp bt_draw_marks       ; tail call, so this costs no `rts`
 .endproc
 
@@ -4689,6 +4699,10 @@ next:
 ; -----------------------------------------------------------------------------
 ; bt_mark_pos_any -- A = a COMBATANT slot -> tmp0/tmp1, the sigil's position.
 ;
+; BPI-002 exports it: the effect player needs exactly this anchor, and a
+; second copy of the position arithmetic is the shape this project has paid
+; for five times.
+;
 ; **`bt_mark_pos` HAS NO PARTY ARM AND NEVER HAS.** It is `lda bt_mark` /
 ; `jmp bt_enemy_cursor`, so a party-side mark had no position source at all --
 ; 026-A records it as one of the seven differences between the historical
@@ -4708,6 +4722,7 @@ next:
 ;
 ; Clobbers A, X, Y, tmp0-tmp4, ptr. Preserves cnt0/cnt1.
 ; -----------------------------------------------------------------------------
+        .export bt_mark_pos_any
 .proc bt_mark_pos_any
         cmp #CB_ENEMY_BASE
         bcs enemy
