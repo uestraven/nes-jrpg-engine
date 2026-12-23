@@ -5757,8 +5757,22 @@ class EmulatedBattlePartySizes(_Battle):
                 # excluded rather than only the cursor: the Resonance mark
                 # is the other indicator and a future test should not
                 # reintroduce this conflation for it.
-                indicators = (support.BT_TILE_IND_CURSOR,
-                              support.BT_TILE_IND_MARK)
+                #
+                # ---- BPI-002: AND THE COMMENT ABOVE CAME TRUE ----
+                # **A FIXED LIST OF NON-PARTY TILES EXPIRES THE DAY ANOTHER
+                # SPRITE IS ADDED, AND BPI-002 ADDED NINE.** The action
+                # effect's frames and the three per-element Resonance sigils
+                # are sprites and are not party members, so a party of three
+                # composed 20 "party" sprites where 18 were expected -- two of
+                # them the attack slash. The complete gate found it; nine
+                # targeted suites passed on it.
+                #
+                # So the boundary is DERIVED rather than enumerated: the asset
+                # compiler lays the sheet out as poses, then indicators, then
+                # effects, then sigils, so every party pose tile is below the
+                # FIRST indicator and everything from there up is something
+                # else. A tenth sprite kind cannot break this.
+                first_other = support.BT_TILE_IND_CURSOR
                 # ---- 024-E-R2 C1: AND NOT DURING AN IMPACT FLICKER ----
                 # The struck member's six sprites are WITHHELD for alternate
                 # pairs of frames, which is the whole reaction -- so a sample
@@ -5791,12 +5805,13 @@ class EmulatedBattlePartySizes(_Battle):
                         f"act_stage={s.u8('act_stage')}")
                 s.nes.run_frames(2)
                 party = [sp for sp in s.live_sprites()
-                         if sp["tile"] not in indicators]
+                         if sp["tile"] < first_other]
                 live = len(party)
                 self.assertEqual(
                     live, len(slots) * support.BT_SPRITE_TILES,
                     f"a party of {sorted(slots)} composed {live} party "
-                    f"sprites ({len(s.live_sprites())} including indicators)")
+                    f"sprites ({len(s.live_sprites())} including indicators, "
+                    f"effect frames and Resonance sigils)")
 
     def test_a_party_with_a_hole_draws_the_member_above_it(self):
         """SLOTS 0 AND 3, WITH 1 AND 2 EMPTY. A loop bounded by a count
