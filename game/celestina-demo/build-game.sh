@@ -51,7 +51,7 @@ ROOT="game/celestina-demo/resources-ch002c"
 # evidence is an ACCEPTED RECORD -- CLAUDE.md is explicit that it must not be
 # overwritten or regenerated -- and both times the restore came out of a commit
 # rather than out of a backup. Bump this one line with the revision.
-EVIDENCE_DIR="game/celestina-demo/evidence-027r3"
+EVIDENCE_DIR="game/celestina-demo/evidence-bpi002"
 GEN="build/generated-game"
 OBJ="build/obj-game"
 
@@ -151,5 +151,6 @@ if [ "${1:-}" = "qualify" ]; then
         --only world-tear --only world-clamp --only world-timing \
         --only world-text --only world-party --only world-battle \
         --only world-combat --only world-abilities --only world-overlay \
-        --only world-resolver --only world-stress
+        --only world-resolver --only world-battle-fx \
+        --only world-stress
 fi

@@ -347,6 +347,7 @@ The project's credibility rests on these.
 | **027-R2** | **The three blocking defects of the Executive's revalidation, corrected together. Celestina ROM `1eba67a9…`, engine ROM `40f8d272…`, both reproducible byte-identically; `M2F7R2_QUALIFICATION.md`, package `release-celestina-027r2/`. The 027 and 027-R1 candidates are PRESERVED.** **F7-UI-001: ONE MESSAGE SAID `NO TARGET` FOR EVERY PRE-COMMIT REFUSAL AND WAS SHOWN FOR EVERY REASON EXCEPT THAT ONE** -- `cb_reject_msg` has a single caller and that label is reached only by a SILENCED caster and an UNAFFORDABLE cost, because the genuine no-legal-target case is POST-commit and goes to READY under the no-refund policy. The reason is the ability's own `CK_*`, read again at the refusal, so MP, HP and limited charges are covered TOGETHER rather than rediscovered one at a time: SILENCED / NOT ENOUGH MP / NOT ENOUGH HP / NO USES LEFT, with the turn, the pool, the round, the RNG cursor and playback all measured unmoved. **F7-PRES-001: THE REACTION IS NOW IDENTICAL FOR LETHAL AND NONLETHAL HITS** -- permanence is suspended for the STRUCK set only (a first draft suspended it for every casualty and restored a creature that had already dissolved), so the creature blanks and RETURNS before anything takes it away. **F7-PRES-002: A ROW-INTERLEAVED DISSOLVE, AND THE PAINTER CHOSE THE SHAPE** -- each horizontal run is ONE queued command, which is what keeps a COLOSSUS affordable, so a per-cell dissolve would break the coalescer; selecting whole rows costs one compare and generalises to any creature height. Four stages of eight frames take rows by residue mod 4 in the order 0, 2, 1, 3; `BT_DEATH_FRAMES` is 32 because the stage is a SHIFT. **No palette is touched, so the neighbour hazard is unreachable by construction.** Measured from the battlefield's own tiles: present through playback, blank at 53, RESTORED at 65, dissolving from 73, absent from 97 -- and the final creature's dissolve ends at 100 with `VICTORY` at **101**. **THREE DEFECTS OF MY OWN ALONG THE WAY**: a scheduler-wide presentation hold stalled the round (a latch the scheduler cannot advance was holding the scheduler that advances it); the dissolve's countdown on the non-ANIM arm froze when the player acted; and **`waiting: rts` inserted before `store:` swallowed EVERY victory**, because `lda #CB_OUT_VICTORY` fell through into it -- the `bt_hp_emit` hazard again. Resources: bank 4 **4,323/4,323** (ceiling RAISED from 4,200 on the measured consolidated request, 5 bytes recovered first), bank 5 5,922/5,950, bank 6 4,102/4,200, **zero RAM, overlay, zero-page, CHR and palette**. Gate **1,664/1,664 zero skips**, host 787/787, engine Mesen **54 items / 3,669 checks / 0 failed**, game regression **91/91**, game Mesen **25 items / 2,489 checks / 0 failed**, water margin **109** with 0 outside vblank, both ROMs deterministic. **FOUR INHERITED ORACLES CARRIED 027-R1's PREMISE THAT A CASUALTY NEVER RETURNS -- THE PREMISE THAT WAS THE DEFECT** -- and are inverted, not relaxed: `assert_death_sequence` requires blank, RETURN, a partially dissolved frame and permanent absence, so an instant disappearance fails it. Nothing integrated, tagged or published |
 | **027-R1** | **F7-PRES-001 corrected: a lethally struck enemy no longer vanishes before the attack that killed it. Celestina ROM `5e53fda7…`, engine ROM `8718cc09…`, both reproducible byte-identically; the 027 candidates `340c7a20…` and `f20fda04…` are PRESERVED.** The visible sequence is attack animation -> damage feedback -> disappearance -> next action or victory, **with NO ADDED DELAY**: the want became four terms -- permanence `D & q_which`, the reaction's hide window (which is what blanks a casualty, so removal and feedback are THE SAME EVENT), a catch-up for a death no reaction carries, and the unchanged attack cadence -- and the reaction's expiry narrows `q_which` to the casualties rather than clearing it. **A SECOND ROUTE WAS FOUND BY THE RENDERED-FRAME EVIDENCE**: `anm_timer` freezes when a reaction is RELEASED, so a frozen value in the hide window blanked the struck set during a later action's playback -- fourteen cells replaced at playback frame 3 with `anm_kind` 0 and a party member acting; the term is gated on the latch now. Bank 4 **4,197/4,200**, three bytes recovered to pay for the gate (`D | (D & q_which)` is `D`); **nothing else moved, no pacing or arithmetic constant touched**. Measured on rendered frames: present through playback (`bt_timer` 47 to 36), first absence at frame **50** with the animation ended and `anm_kind` 1. Evidence `EmulatedEnemyRemovalSequence` (four per-frame oracles incl. a group attack that kills some and leaves others) and `world-battle-anim`'s new ordering block with captures. `break_enemy_early_removal.py` is **DISCRIMINATING** and is the sharpest control here: with it applied **all eighteen per-cell oracles PASS** -- every cell holds the right tile in the right place, only the timing is wrong -- while the sequence oracle fails 2 of 13. Engine Mesen **54 items / 3,669 checks / 0 failed**, game regression **91/91**, game Mesen **25 / 2,489 / 0**, water margin **109** with 0 outside vblank, both ROMs deterministic |
 | **M2-F.7** | **IMPLEMENTED AND TECHNICALLY QUALIFIED, pending Executive playtest.** Functional battle outcomes -- assignment 027 and the 027-B architectural disposition. **Celestina ROM `340c7a20…`, engine ROM `f20fda04…`, both reproducible byte-identically.** `M2F7_QUALIFICATION.md`, package `release-celestina-027/`. **THE BANK 5 ENTRY HYPOTHESIS WAS DISPROVEN BEFORE ANYTHING MOVED**: `tools/trace_defeat.py` showed bank 5 executing 35-174 instructions EVERY frame throughout, so combat execution never stops -- the defeat was published at trace frame 95 at scheduler stage 5 (ST_ACTIVE), which is why the per-frame `sched_only` hook is the one that fires and why the `do_init`/`do_select` hooks were implemented, measured unreachable and REMOVED. Victory, defeat and escape, with **defeat taking precedence where both sides are exhausted**; the approved escape formula with signed arithmetic and a single RNG draw, read AFTER the resource-defined restriction so a forbidden escape consumes none; defeated-enemy removal where **THE FINAL DAMAGE REACTION IS THE DISAPPEARANCE**, at zero new RAM and no attribute write; resource-defined experience summed exactly once; and persistent HP/MP/Poison/Blind write-back on victory and escape, **nothing at all on defeat**. Resources: bank 4 **4,158**/4,200, bank 5 **5,834**/5,950, bank 6 **4,098**/4,200, overlay **248**/248 with 40 protected, banks 62/63 and permanent RAM UNCHANGED -- **zero new `.res`**, the two overlay bytes being `cb_reward_lo`/`cb_reward_hi`. **Twenty-nine bytes were recovered rather than the request reopened.** Gate **1,649/1,649 zero skips**, host 787/787, tool 64/64, engine Mesen **54 items / 3,664 checks / 0 failed**, game regression **91/91**, game Mesen **25 items / 2,489 checks / 0 failed**, water margin **109** with 1,308 writes and 0 outside vblank, both ROMs deterministic, controls **2 discriminating + 1 unreachable with a measured reason**. **THREE DEFECTS AND SEVEN EXPIRED PREMISES, AND THE COMPLETE GATE FOUND THE WORST OF THEM**: `bt_enemy_want` treated the defeated, struck and attacking sets as ALTERNATIVES, so one casualty suppressed every later attack pulse (0 absences where three are approved) and a struck survivor was never restored -- invisible to every state oracle; the defeat announcement reused `DEFEATED`, which 023-D.1a already emits on that row for a struck target, so the oracle would have passed on a build that never announced; **and renaming it to `PARTY DOWN` exposed that A DEFEAT WAS NEVER ANNOUNCED AT ALL** -- `cb_conclude`'s `beq done` skipped the announcement and the reading hold along with the write-back, leaving the `a_defeat` arm dead code while every other assertion passed |
+| **BPI-002** | **IMPLEMENTED AND TECHNICALLY QUALIFIED, pending Executive playtest.** Differentiated combat presentation -- work packages A through E. **Celestina ROM `5c39b9a8…`, engine ROM `65d7046f…`**, both reproducible byte-identically. `BPI002_REPORT.md`, package `release-celestina-bpi002/`, evidence `evidence/bpi002/`. `src/world/battle_fx.s` is in `WORLD_OWN` and **`make fx-feasibility` is RETIRED** -- it would link the module twice. **THREE SHAPES IN NINE SPRITE TILES serve all TEN presentation families**, selected by an index chain the asset compiler emits from metadata the content already authors: `bt_abil_family` is DERIVED from each ability's `kind`, `element`, `target` and `hits`, so **no ability record was edited and no balance parameter moved**. What makes a family recognisable is mostly free and none of it is pixels -- the cell LAYOUT is bank 6 data, the FLIP is an OAM bit derived from the cell index (so four copies of one QUADRANT tile form a radial burst), and the PALETTE is a per-sprite attribute, which is **BPI05**: fire red, ice blue, dark olive, neutral green, from an eight-byte element table that `bt_draw_marks` reads too. The three Resonance sigils were redrawn with their mass in **colour 1** so the palette can recolour them, with three distinct silhouettes -- teardrop flame, six-point star, **open crescent**. Resources: bank 4 **4,583/4,584**, bank 5 **5,936/5,950**, bank 6 **4,222/4,226**, **zero new RAM, zero-page, overlay, CHR reservation or palette**. Gate: host **801/801**, `EmulatedActionEffects` 7/7, `HostBattleEffects` 17/17, new Mesen item `world-battle-fx` **11 checks / 0 failed**, **3 controls all discriminating**. **FOUR DEFECTS AND NOT ONE FOUND BY READING THE CODE** -- see the lessons below |
 | M2-F.8 and later | **not authorised.** Differentiated ability animations, improved Resonance marker artwork, distinct reaction effects and victory presentation are BPI-002; every numerical balance parameter, the Resonance bonus reassessment and the expanded combination library are combat balancing; the historical M2-F.2 control, the enemy group-target restriction and end-to-end combat qualification are M2-F.8. **M2-F.7 is complete; full game-over, checkpoint restoration and defeat penalties remain deferred to M3, as do XP accumulation, levelling and inventory. Do not commence M2-F.8 until its engineering delegation is issued** |
 | M2-F.6 and later | **not authorised.** No initiative, RNG algorithm, turn lifecycle, damage, status processing or Resonance mechanics. The visual damage reaction is deferred here with `bt_ehit` retained. `M2F_HANDOFF.md` transfers knowledge and **authorises nothing** — §7.4 lists what still needs Headquarters authorisation, including **every numerical balance parameter**, **Resonance mark storage**, **any further permanent RAM draw against the 19-byte remaining headroom**, **far-call nesting** and **simultaneous text rendering and world streaming**. RES and LCK are no longer on that list: 022-C §8 authorised the eight bytes and M2-F.1 drew them |
 | **M1-F** | complete, accepted — assignment 015-A. All six gaps closed with **test-only** work: the production ROM is byte-identical at `2e14dbc3…`. Two isolated test builds (`make axis-fixture`, `make capacity-fixture`) from resource trees under `tests/fixtures/`. `M1F_ASSESSMENT.md`, `M1_COVERAGE.md`, `M1_RESOURCE_LEDGER.md`, `M2_READINESS.md`, `ENGINE_OVERVIEW.md`, `MAP_CONTRACT.md` |
@@ -2901,3 +2902,89 @@ against a vertical blank with nothing in it.
 
 If a change seems to need something outside the authorised scope, it belongs in
 a decision record and a conversation with the project owner, not in the code.
+
+**"IS THIS AN ABILITY" ASKS TWO QUESTIONS AND `abil_current` IS THE ONE PLACE
+THAT ASKS BOTH.** `act_ability` is zeroed at battle initialization and cleared
+to **ZERO** at retirement -- a value that is **IN RANGE** -- so any dispatch
+that consults the index without first testing whether `act_kind` is MAGIC or
+SKILL reads ability 0, which on this content is FLAME. BPI-002's first build
+did exactly that and **every ordinary ATTACK drew fire magic's bloom, in red,
+for 47 frames**, on a build where every table in the package was correct.
+`abil_current`'s own header predicts it in as many words -- "would read ability
+0 -- FLAME -- and pay 4 MP for a sword swing" -- and it was reproduced anyway.
+**It is in bank 5 and invariant 11 forbids the call from bank 4**, so the pair
+is read again there: the `status_confused_p` / `cb_sync_actor` case, with both
+sites comparing the same generated constants and a host test holding them
+together.
+
+**THE SPRITE PATTERN TABLE HAS ELEVEN SPARE TILES, NOT NINETEEN, AND THE
+BUDGET CHECK IS WHAT SAYS SO.** Forty poses at six tiles each is 240, plus two
+indicators and three Resonance sigils is 245 of the 256 a tile index can name
+-- and 4,096 bytes is **exactly** 256 tiles, because MMC3's R2-R5 map precisely
+the sprite pattern table and **there is no fifth window to add**. BPI-002's
+work package A assessment said nineteen and the compiler corrected it in one
+build: `"40 frames and 17 icons encode to 4112 bytes, over the 4096-byte sprite
+pattern table at CHR units 16..19"`. Nothing had rebuilt the artifact between
+writing the figure and sizing a sheet against it. With the nine effect frames
+it is now **254 of 256, two spare**.
+
+**ALL THE CELLS OF AN EFFECT FRAME SHARE ONE TILE, AND THAT IS WHAT MAKES AN
+OUT-OF-RANGE TILE UNREPRESENTABLE.** The feasibility prototype gave each cell
+its own tile, so the stride was `frame * cells` -- and a family drawing more
+cells than its shape's artwork provides reads straight past the end of that
+shape into the next one. `BT_FX_SKILL` draws three cells from a shape with no
+per-cell artwork at all and would have done precisely that, silently,
+rendering a perfectly plausible wrong frame. With the tile shared the only
+index is the frame, which `bt_fx_frames` bounds -- and the runtime loses a
+multiply.
+
+**`bt_mark_pos_any` IS THE RIGHT ANCHOR TO REUSE AND IT IS NOT THE SUBJECT'S
+POSITION.** It answers where a SIGIL goes: eight pixels above a selection
+cursor that sits **off the creature's right edge**. An effect drawn at the raw
+anchor therefore sits beside its subject, and the RENDERED FRAME is what showed
+it -- the attack chevron appeared above and to the right of the GRUB it struck,
+with every OAM entry correct and every oracle passing. The correction is a
+per-family bias in the emitted layout, which costs nothing because the layouts
+are bank 6 bytes. **THE VERTICAL BIAS IS DERIVED AND EXACT AND THE HORIZONTAL
+ONE CANNOT BE**: the compiler puts the cursor four pixels above the vertical
+centre, so `+8` centres an 8-pixel cell for every creature size, while the
+horizontal equivalent would need `-w*4 - 4` -- -20 for a 32-pixel creature and
+-44 for an 80-pixel one. **-24 is a compromise, not a fit**, and it is recorded
+as one.
+
+**A HARNESS THAT WAITS ON ONE ACTION IS WAITING ON A SCHEDULER IT IS NOT
+DRIVING.** `qualify_world_battle_fx.lua`'s first version pressed one party turn
+and watched a fixed 600-frame window; it measured **zero effect sprites on a
+build where five families plainly draw**. The trace said why: the turn was
+consumed (`act_actor` 0 -> 255 across one A press) and `bt_phase` stayed at
+MENU for the whole window, after which the NEXT actor owned an interactive turn
+and nothing pressed anything. Drive every turn the scheduler offers, as
+`world-battle-anim`'s own loop does. Same family as 026-F-R2's "a refused cast
+consumes no turn".
+
+**AN EFFECT'S OAM ENTRIES ARE NOT PIXELS, AND THE ONE-FRAME OAM LAG IS NOT A
+DEFECT.** OAM holds the PREVIOUS frame's composition, so the frame on which
+playback ends still shows what the sprite pass built while the phase was ANIM.
+**One** trailing frame is that lag -- the `ppubuf_len`-at-a-frame-boundary trap
+in another costume -- and two would be an effect outliving its action. Both
+`EmulatedActionEffects` and `world-battle-fx` use that bound and say so.
+
+**A `BT_TILE_*` CONSTANT IS NOT IN THE LUA PRELUDE, BECAUSE IT IS NOT AN
+ADDRESS.** A Mesen harness that needs one must MIRROR it as a literal, the way
+`qualify_world_battle_anim.lua` mirrors `BT_ANIM_FRAMES` -- and the mirror must
+be pinned by a host test, because a new indicator shifts every effect frame and
+the item would then watch the Resonance sigils instead and report "an ordinary
+ATTACK put no effect sprite in OAM at all", which reads as an engine defect.
+
+**A CONTROL MAY NOT USE A CONSTANT ITS TARGET BANK CANNOT SEE.**
+`break_fx_flat_palette.py` pinned the palette to `BT_ICON_PALETTE`, which is
+emitted to `world_battle_data.inc` -- the DATA include that only `battle.s` may
+include. `Symbol 'BT_ICON_PALETTE' is undefined`, reported as `BUILD FAILED`,
+which says nothing about the oracle. Use a literal and say which real value it
+is and why.
+
+**AND `nohup <cmd> &` INSIDE A BACKGROUNDED TOOL CALL DETACHES THE WORK FROM
+THE NOTIFICATION.** The wrapper exits immediately, the completion notice
+describes the wrapper, and the script is still running -- which looks exactly
+like a run that finished with a truncated log. Let the harness background the
+command itself.
